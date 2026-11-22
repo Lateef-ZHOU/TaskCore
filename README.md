@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：风场读取移出族层（用户定）
+
+`WindProfile` 只保留多波束反演，不再提供 `windAt`/`hasValidGrid`。读取既有风场并插值是仿真官邸的消费者需求，已迁入 `LidarForward`；FamilyCore 的简单测试引用同步删除，cdl5 混合门测试使用局部插值辅助，不引入仿真依赖。
+
+验证：FamilyCore Release 构建通过，CTest 16/16。
+
 ## 2026-11-22：风廓线查询使用逆映射（用户定）
 
 `windAt` 通过 `Range::indexAt(heightM / frame.scale)` 取得分数下标，再插值风矢量，不再分别实现均匀/非均匀和递增/递减查找。`hasValidGrid` 只检查缩放有限且非零及端点有限，递减轴和负缩放均可查询；`TableMapping` 不参与反查。

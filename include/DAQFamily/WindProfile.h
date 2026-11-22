@@ -37,30 +37,6 @@ namespace WindProfile
         std::shared_ptr<const Array1D<Range>> ws; ///< 逐点径向风速；距离轴由类型确定
     };
 
-    // 运行时缩放有限且非零即可；递增、递减及负缩放统一由单调映射的反查处理。
-    template<MonotonicMappingLike Range>
-    [[nodiscard]] bool hasValidGrid(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &frame) noexcept
-    {
-        return frame.scale != 0.0 && std::isfinite(frame.scale)
-            && std::isfinite(frame.start()) && std::isfinite(frame.position(frame.size() - 1));
-    }
-
-    template<MonotonicMappingLike Range>
-    [[nodiscard]] std::optional<LinAlg::Vec3> windAt(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &frame,
-                                                   const double heightM) noexcept
-    {
-        if (!hasValidGrid(frame) || !std::isfinite(heightM)) return std::nullopt;
-        const double index = Range::indexAt(heightM / frame.scale);
-        if (!std::isfinite(index)) return std::nullopt;
-        if (index <= 0.0 || frame.size() == 1) return frame.front();
-        if (index >= static_cast<double>(frame.size() - 1)) return frame.back();
-        const auto low = static_cast<std::size_t>(index);
-        if (index == static_cast<double>(low)) return frame[low];
-        const double fraction = index - static_cast<double>(low);
-        if (!frame[low] || !frame[low + 1]) return std::nullopt;
-        return *frame[low] * (1.0 - fraction) + *frame[low + 1] * fraction;
-    }
-
     // 反演直接生成带到料时刻的只读整帧；层数组属于该帧，失败返回空份额。
     template<MappingLike Range>
     [[nodiscard]] std::shared_ptr<const TimedArray1D<Range, std::optional<LinAlg::Vec3>>> Calc(std::span<const Input<Range>> beams,

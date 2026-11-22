@@ -93,7 +93,7 @@ int main()
     auto frameOwner = std::make_shared<Frame>(now, 1.0);
     (*frameOwner)[0] = LinAlg::Vec3{1,2,3};
     auto &frame = *frameOwner;
-    if (!WindProfile::hasValidGrid(frame) || frame.start() != 100.0 || frame.at != now) return 1;
+    if (frame.start() != 100.0 || frame.at != now) return 1;
     const WorldModel world(35.0, 60.0);
     WallClockHistory<std::shared_ptr<const Frame>, [](const std::shared_ptr<const Frame> &profile) { return profile->at; }> history2(2);
     auto column = std::shared_ptr<const Frame>(std::move(frameOwner));
@@ -134,17 +134,6 @@ int main()
     const auto outOfBand = RadialWindCalculation::Calc(outOfBandSpectrum);
     if (std::abs((*outOfBand.ws)[0] - (18.0 - 80.0) * 0.775) > 0.01 || (*outOfBand.cnr)[0] != (*calm.cnr)[0]) return 13;
     const auto zero = [](const LinAlg::Vec3 &v) { return v.x() == 0 && v.y() == 0 && v.z() == 0; };
-    const LinAlg::Vec3 a(1, 2, 3), b(4, 5, 6);
-    WindProfileFrame<ProfileRange<3, 0, 10>> hole(now, 1.0);
-    hole[0] = a; hole[2] = b;
-    if (!WindProfile::windAt(hole, 0) || WindProfile::windAt(hole, 5) || WindProfile::windAt(hole, 10) || WindProfile::windAt(hole, 15)
-        || !WindProfile::windAt(hole, 20) || WindProfile::windAt(hole, 0)->x() != 1 || WindProfile::windAt(hole, 20)->z() != 6) return 17;
-    WindProfileFrame<ProfileRange<2, 0, 10>> still(now, 1.0);
-    still.fill(LinAlg::Vec3::Zeros());
-    if (!WindProfile::windAt(still, 5) || !zero(*WindProfile::windAt(still, 5))) return 18;
-    WindProfileFrame<ProfileRange<2, 0, 10>> ramp(now, 1.0);
-    ramp[0] = a; ramp[1] = b;
-    if (!WindProfile::windAt(ramp, 5) || WindProfile::windAt(ramp, 5)->x() != 2.5 || WindProfile::windAt(ramp, 5)->z() != 4.5) return 19;
     std::array<WindProfile::Input<ProfileRange<2>>, 4> missingBeams;
     for (int i = 0; i < 4; ++i)
         missingBeams[i] = {WorldModel(90.0 * i, 30.0), wind<ProfileRange<2>>({0, 0})};
