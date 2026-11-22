@@ -93,6 +93,7 @@ using SavedBRange = NonLinearMapping<savedBEdges>;
 struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
 {
     [[nodiscard]] static double at(std::size_t) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
+    [[nodiscard]] static double interpolate(double) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
 };
 using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = DAQChannel<SavedBRange, SavedAFrequency, MissingWind>;

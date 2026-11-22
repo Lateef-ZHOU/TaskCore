@@ -23,21 +23,6 @@
 namespace RadialWindCalculation
 {
 
-// 风速映射在下标处的取值；分数下标（拟合峰位）在相邻两点间线性插值。
-template<MappingLike Wind>
-[[nodiscard]] double windAtBin(const double bin) noexcept
-{
-    if (!std::isfinite(bin)) return std::numeric_limits<double>::quiet_NaN();
-    const auto last = static_cast<std::size_t>(Wind::count);
-    const double clamped = std::clamp(bin, 0.0, static_cast<double>(last));
-    const auto low = static_cast<std::size_t>(clamped);
-    const auto high = std::min(low + 1, last);
-    const double fraction = clamped - static_cast<double>(low);
-    const double lower = Wind::at(low);
-    const double upper = Wind::at(high);
-    return lower + (upper - lower) * fraction;
-}
-
 // 两个独立量纲的静态产物；只读份额保留原通道的距离轴。
 template<class Range>
 struct Result
@@ -59,7 +44,7 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
         const GaussFit::Params p = GaussFit(spectrum.row(row)).params;
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * Frequency::count;
-        (*ws)[row] = windAtBin<Wind>(p.x0);
+        (*ws)[row] = Wind::interpolate(p.x0);
         (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
     return {std::move(ws), std::move(cnr)};

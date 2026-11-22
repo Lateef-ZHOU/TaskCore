@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：风速插值归 Mapping（用户定）
+
+径向风计算直接调用 `Wind::interpolate(p.x0)`，删除 `windAtBin` 辅助函数。CDL5 验收点改为直接检查 `Cdl5Wind::interpolate`，分数峰位和分段换算结果不变。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；cdl5 CTest 4/4。
+
 ## 2026-11-22：谱类型携带风速映射（用户定）
 
 DAQ 功率谱使用 `Grid2D<Range, Frequency, Wind>`，频率轴与风速换算在类型上绑定，防止将一张谱与另一套同点数标定错误组合。`RadialWindCalculation::Calc` 只接收谱并从其类型推导 `Wind`；`DAQChannel` 删除 `windMapping` 对象和对应构造重载，频率、风速数值及运行行为不变。
