@@ -27,8 +27,9 @@ RowLayout {
             for (let i = 0; i < plan.azimuths.length; ++i) {
                 const az = plan.azimuths[i], el = plan.elevation;
                 const pose = mounting.gimbalAngles(az, el);
-                // 预览只查询型号判据，Collector 由运行协程请求。
-                const reach = Number.isFinite(az) && Number.isFinite(el) && gimbal.withinTravel(pose.pan, pose.tilt);
+                // 预览直接尝试构造本次请求；构造失败的目标不能进入任务协程。
+                const reach = Number.isFinite(az) && Number.isFinite(el)
+                    && gimbal.paramsFor(pose.pan, pose.tilt, settings.settle, settings.panSpeed, settings.tiltSpeed);
                 reachable.push(reach);
                 valid = valid && reach;
                 rows.push({
@@ -64,6 +65,12 @@ RowLayout {
         function onElevationChanged(): void {
             page.refreshPreview(page.gimbal ? page.gimbal.mounting : null);
         }
+    }
+    Connections {
+        target: page.settings
+        function onSettleChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null); }
+        function onPanSpeedChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null); }
+        function onTiltSpeedChanged(): void { page.refreshPreview(page.gimbal ? page.gimbal.mounting : null); }
     }
     Connections {
         target: page.gimbal

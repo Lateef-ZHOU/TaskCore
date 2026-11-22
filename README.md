@@ -196,7 +196,7 @@ PcapForm 消费 NetworkInterfaceInfo 的 std::string 名称与描述，只在构
 
 消费者必须在 FetchContent_MakeAvailable 前选择开关。核心目标不反向链接附加模块。界面消费者链接 LidarTaskUIplugin 并显式 `Q_IMPORT_QML_PLUGIN(LidarTaskUIPlugin)`（动态 Qt 下的静态模块也需要）；同时导入 UICore/ChartCore 插件。各模块输出目录的两级父目录用于 QML 工具 IMPORT_PATH。
 
-TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），不认识具体设备页面。任务自己的速度、时间及保存设置在启动时形成快照，经官邸实现的族接口 paramsFor 造请求；不读取设备页速度或累积范围。预览只调用族的 withinTravel/mounting。任一参与设备被外部促停，整项协程通过锁/完成链取消；TaskBase 的 QObject 销毁通知同样取消任务并移除登记，排队收尾保留。
+TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），不认识具体设备页面。任务自己的速度、时间及保存设置在启动时形成快照；TaskBase 在启动预检中经官邸 paramsFor 逐束构造完整 GMBParameters 集合，任一失败即不启动。三个任务协程只接收该参数集合，不再接受原始目标或重复构造。QML 预览也直接调用同一 paramsFor，withinTravel 已删除。任一参与设备被外部促停，整项协程通过锁/完成链取消；TaskBase 的 QObject 销毁通知同样取消任务并移除登记，排队收尾保留。
 
 这些目标均是可选实现，不要求任务官邸继承 TaskBase 或 TaskModule。三个具体计划和协程不在本库，官邸可以只使用核心能力自行编排。核心中的保存继续使用独立线程，不反向访问日志对象，不增加退出排空。
 

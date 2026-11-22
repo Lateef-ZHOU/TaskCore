@@ -12,6 +12,8 @@ ModulePage {
     required property QtObject card // 采集卡设备本身；族基不是 QObject，登记时由 C++ 验族
     required property int accum
     required property int settle
+    property real panSpeed: 30.0
+    property real tiltSpeed: 20.0
     readonly property int accumMin: settingsParameters.accumMin
     readonly property int accumMax: settingsParameters.accumMax
     mainMinWidth: 560

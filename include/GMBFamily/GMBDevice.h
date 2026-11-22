@@ -96,7 +96,7 @@ public:
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
     // 解出。`worldOf` 的去程，只做坐标换算，不构造 Collector 或发令。
     // 交出的是位形（水平 [0°,360°)、俯仰 [−90°,90°]）：目标的翻滚被忽略（用户定）。
-    // **不查本台行程**：定位请求由型号 paramsFor 校验，任务预览使用型号 withinTravel，不在换算处复制行程。
+    // **不查本台行程**：定位请求由型号 paramsFor 校验，任务预览与启动预检共用该入口，不在换算处复制行程。
     // **住族基**：它不碰 HandleT，只读安装标定，而标定是族级事实。
     // **目标翻滚忽略、恒取 |俯仰| ≤ 90° 那支**（用户定 10-08）：(p,t) 与 (p+180°,180°−t) 指向相同、朝向差一个
     // 绕光轴的 180°，对一束激光无所谓（光没有翻滚）；倒装也因此照样落在两台的行程里。**云台自己的翻滚
@@ -105,9 +105,6 @@ public:
     {
         return PanTiltModel::fromOrientation(mounting().toOrientation().inverseRotation() * worldTarget.toOrientation());
     }
-
-    // 预览用的型号行程判据；末端以 Q_INVOKABLE 覆写供 QML 调用。
-    [[nodiscard]] virtual bool withinTravel(double pan, double tilt) const = 0;
 
     // 通知契约：末端在 Q_SIGNALS 中覆写，由 moc 提供实现；均在主线程发出。
     virtual void mountingChanged(const WorldModel &mounting) = 0;

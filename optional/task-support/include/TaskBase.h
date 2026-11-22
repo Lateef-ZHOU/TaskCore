@@ -105,7 +105,7 @@ public Q_SLOTS:
         if (!gmb) {
             Q_EMIT logMessage("没有可用的已登记转台"); return false;
         }
-        // 停稳与速度在启动时固定；协程逐束以目标位形和它们经官邸 paramsFor 构造运动参数（不带速度的型号忽略速度）。
+        // 停稳与速度在启动时固定；启动预检构造完整云台参数集合，协程不再接受未验证的原始目标。
         Cards picked;
         QStringList scope{QString::fromStdString(gmb->device().displayName + " · " + gmb->device().subtitle)};
         for (auto *object : cards)
@@ -139,6 +139,15 @@ public Q_SLOTS:
             Q_EMIT logMessage("世界角参数无效：束数不符或角度不是有限数");
             return false;
         }
+        std::vector<GMBParameters> targets;
+        targets.reserve(worldAzimuths.size());
+        for (const double azimuth : worldAzimuths)
+        {
+            auto parameters = gmb->paramsFor(gmb->gimbalOf(WorldModel(azimuth, worldElevation)),
+                std::chrono::seconds(settleSec), panSpeed, tiltSpeed);
+            if (!parameters) return false;
+            targets.push_back(std::move(*parameters));
+        }
         std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->device()};
         for (DAQFamily &card : picked) devices.emplace_back(card.device());
         LockRequest request{displayName().toStdString(), std::move(devices)};
@@ -146,8 +155,8 @@ public Q_SLOTS:
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
-        coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(worldAzimuths),
-                                      worldElevation, accumSec, std::chrono::seconds(settleSec), panSpeed, tiltSpeed, std::move(saveRoot))));
+        coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(targets),
+                                      accumSec, std::move(saveRoot))));
         starting_ = false;
         const bool acquired = coro_->locked();
         refreshRunState();
@@ -174,9 +183,8 @@ protected:
         Q_EMIT runChanged();
     }
     using GmbOrders = RunAwaiter<GMBFamily>::Orders;
-    // hold 与两轴速度为启动时固定的快照；协程逐束连同目标位形交官邸 paramsFor 构造运动参数。
-    virtual DeviceCoro run(LockRequest, GMBFamily &, Cards, QList<double>, double, int,
-                          std::chrono::milliseconds hold, double panSpeed, double tiltSpeed,
+    // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
+    virtual DeviceCoro run(LockRequest, GMBFamily &, Cards, std::vector<GMBParameters> targets, int,
                           std::optional<std::filesystem::path>) = 0;
 
     // 本函数只重置协程持有者，不额外发通知；取消链可同步恢复协程收尾、撤单并产生日志或通知。
