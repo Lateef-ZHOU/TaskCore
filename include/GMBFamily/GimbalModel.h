@@ -143,7 +143,7 @@ protected:
     [[nodiscard]] constexpr std::span<const double, kAxes.size()> values() const noexcept { return values_; }
 
     template <class... Values>
-        requires (sizeof...(Values) == kAxes.size() && (std::convertible_to<Values, double> && ...))
+        requires (sizeof...(Values) == kAxes.size())
     explicit GimbalModel(Values... values) noexcept : values_{static_cast<double>(values)...} {}
     // **非虚 + protected**：本类一个虚函数都没有，而位形从不经基类指针删除（它们是被按值造、
     // 按值传的东西）。protected 禁止外部通过 GimbalModel 基类指针删除对象。
