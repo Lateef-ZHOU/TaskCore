@@ -96,7 +96,7 @@ GMBParameters 显式声明 final，明确它是协程与族层之间按值传递
 
 删除 Joint 类型及元组关节存储，GimbalModel 直接以私有 std::array<double, N> 保存运行时作动值；固定轴向由 std::array<double, 3> 值模板参数提供，不随模型实例复制。WorldModel 和 PanTiltModel 的高频复制仅携带 3 个或 2 个 double，角度窗口、正反解和类型约束保持。
 
-GimbalModelLike 只要求静态 `fromOrientation(const SO3 &)` 返回自身类型，不以标签基类或继承关系代替接口约束。`distance` 直接接收当前 `GimbalModel<Axes...>` 特化，参数类型固定轴数、轴序和轴向；距离计算不要求反解能力。
+GimbalModelLike 只要求静态 `fromOrientation(const SO3 &)` 返回自身类型，不以标签基类或继承关系代替接口约束。`distance` 直接接收当前 `GimbalModel<Axes...>` 特化，参数类型固定轴数、轴序和轴向；距离计算不要求反解能力。派生模型通过固定长度的 `std::span<const double, N>` 只读访问作动值，不复制数组，也不开放分量写入口。
 
 验证：build-family Release 零警告，CTest 16/16；build-models CTest 1/1；主程序原 build Release 零警告，8 秒离屏冒烟与基线一致。仅本地提交，不推送，不更新远端固定版本。
 

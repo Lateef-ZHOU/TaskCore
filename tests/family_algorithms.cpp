@@ -49,8 +49,8 @@ template<class T> concept PublicJointContainer = requires(T &v) { v.clear(); v[0
 template<class T> concept PublicEquality = requires(const T &a, const T &b) { a == b; };
 static_assert(!PublicJointContainer<WorldModel> && !PublicJointContainer<PanTiltModel>);
 static_assert(!PublicEquality<WorldModel> && !PublicEquality<PanTiltModel>);
-template<class T> concept PublicValue = requires(const T &v) { v.template value<0>(); };
-static_assert(!PublicValue<TestModel> && !PublicValue<WorldModel> && !PublicValue<PanTiltModel>);
+template<class T> concept PublicValues = requires(const T &v) { v.values(); };
+static_assert(!PublicValues<TestModel> && !PublicValues<WorldModel> && !PublicValues<PanTiltModel>);
 static_assert(noexcept(std::declval<const WorldModel&>().azimuth()));
 static_assert(noexcept(std::declval<const WorldModel&>().elevation()));
 static_assert(noexcept(std::declval<const WorldModel&>().roll()));
@@ -68,21 +68,21 @@ bool modelStorageTransfer()
 {
     struct Probe : Model {
         using Model::Model;
-        using Model::value;
+        using Model::values;
     };
     Probe source(35.0, 60.0);
     Probe copied(source);
-    if (copied.template value<0>() != 35.0) return false;
+    if (copied.values()[0] != 35.0) return false;
     Probe moved(std::move(source));
-    if (moved.template value<1>() != 60.0) return false;
+    if (moved.values()[1] != 60.0) return false;
     Probe assigned(10.0, 20.0);
     assigned = std::move(moved);
-    if (assigned.template value<0>() != 35.0) return false;
+    if (assigned.values()[0] != 35.0) return false;
     // tuple 按元素复制/移动，存储随对象而不跨对象转移；移出对象先重新赋值，再读取。
     source = copied;
     moved = Probe(15.0, -20.0);
-    return source.template value<0>() == 35.0 && source.template value<1>() == 60.0
-        && moved.template value<0>() == 15.0 && moved.template value<1>() == -20.0;
+    return source.values()[0] == 35.0 && source.values()[1] == 60.0
+        && moved.values()[0] == 15.0 && moved.values()[1] == -20.0;
 }
 
 template<int Gates, int Start = 0, int Step = 15>

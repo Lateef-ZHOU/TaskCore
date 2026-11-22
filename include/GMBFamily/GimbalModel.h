@@ -6,6 +6,7 @@
 #include <chrono>
 #include <concepts>
 #include <numbers>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -138,9 +139,8 @@ public:
     }
 
 protected:
-    // 派生模型按自身固定轴数读取作动值；不提供分量写入口。
-    template <std::size_t I>
-    [[nodiscard]] constexpr double value() const noexcept { return values_[I]; }
+    // 派生模型按自身固定轴数读取作动值；只读视图不复制数组，也不提供分量写入口。
+    [[nodiscard]] constexpr std::span<const double, kAxes.size()> values() const noexcept { return values_; }
 
     template <class... Values>
         requires (sizeof...(Values) == kAxes.size() && (std::convertible_to<Values, double> && ...))
@@ -174,9 +174,9 @@ public:
     }
     WorldModel() : WorldModel(0.0, 0.0, 0.0) {} // 归零位：水平正北
 
-    [[nodiscard]] constexpr double azimuth() const noexcept { return value<0>(); }
-    [[nodiscard]] constexpr double elevation() const noexcept { return value<1>(); }
-    [[nodiscard]] constexpr double roll() const noexcept { return value<2>(); }
+    [[nodiscard]] constexpr double azimuth() const noexcept { return values()[0]; }
+    [[nodiscard]] constexpr double elevation() const noexcept { return values()[1]; }
+    [[nodiscard]] constexpr double roll() const noexcept { return values()[2]; }
 
     // E = UᵀRU 转到本模型关节基，按标准内旋 XYZ 提取三个角（度）。
     // 方位归 [0, 360)，高度取 [-90, 90]，翻滚由构造函数归 [-180, 180)。
@@ -265,8 +265,8 @@ public:
     }
     PanTiltModel() : PanTiltModel(0.0, 0.0) {} // 归零位，一个真实合法的位形
 
-    [[nodiscard]] constexpr double pan() const noexcept { return value<0>(); }
-    [[nodiscard]] constexpr double tilt() const noexcept { return value<1>(); }
+    [[nodiscard]] constexpr double pan() const noexcept { return values()[0]; }
+    [[nodiscard]] constexpr double tilt() const noexcept { return values()[1]; }
 
     // 朝向 → 位形：目标翻滚忽略，取 WorldModel 反解的前两个分量（见类注）；设备行程由官邸造斗时查。
     [[nodiscard]] static PanTiltModel fromOrientation(const SO3 &R)
