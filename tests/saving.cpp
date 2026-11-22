@@ -85,7 +85,7 @@ QString waitDiagnostic(const std::size_t index)
 using SavedARange = LinearMapping<0.0, 15.0, 2>;
 using SavedAFrequency = LinearMapping<0.0, 1.0, 4>;
 using SavedAWind = LinearMapping<-1.1625, 0.775, 4>;
-using SavedASpectrum = Grid2D<SavedARange, SavedAFrequency>;
+using SavedASpectrum = Grid2D<SavedARange, SavedAFrequency, SavedAWind>;
 using SavedAChannel = DAQChannel<SavedARange, SavedAFrequency, SavedAWind>;
 constexpr std::array<double, 3> savedBEdges() { return {0.0, 15.0, 75.0}; }
 using SavedBRange = NonLinearMapping<savedBEdges>;
@@ -94,7 +94,7 @@ struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
 {
     [[nodiscard]] static double at(std::size_t) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
 };
-using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency>;
+using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = DAQChannel<SavedBRange, SavedAFrequency, MissingWind>;
 // 轴的有效性由映射类型自己校验；这里直接验证表检查本身。
 static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 75.0}));
@@ -117,7 +117,7 @@ private:
         auto b = std::make_unique<SavedBSpectrum>();
         std::copy(values.begin(), values.end(), a->begin());
         std::copy(values.begin(), values.end(), b->begin());
-        return Frame{SavedAChannel(std::move(a), SavedAWind{}, "A"), SavedBChannel(std::move(b), MissingWind{}, "B")};
+        return Frame{SavedAChannel(std::move(a), "A"), SavedBChannel(std::move(b), "B")};
     }
 };
 static_assert(DAQCollectorLike<SavedFrame>);
@@ -125,7 +125,7 @@ static_assert(DAQCollectorLike<SavedFrame>);
 using SingleBinRange = LinearMapping<0.0, 15.0, 2>;
 using SingleBinFrequency = LinearMapping<0.0, 1.0, 1>;
 using SingleBinWind = LinearMapping<-1.1625, 0.775, 1>;
-using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency>;
+using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency, SingleBinWind>;
 using SingleBinChannel = DAQChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
 class SingleBinFrame final : public TypedDAQCollector<SingleBinChannel>
 {
@@ -139,7 +139,7 @@ private:
         frameTime_ = at;
         auto values = std::make_unique<SingleBinSpectrum>();
         (*values)[0] = 3; (*values)[1] = 4;
-        return Frame{SingleBinChannel(std::move(values), SingleBinWind{}, "A")};
+        return Frame{SingleBinChannel(std::move(values), "A")};
     }
 };
 

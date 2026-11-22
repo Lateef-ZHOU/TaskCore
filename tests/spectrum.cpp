@@ -10,7 +10,7 @@
 using TestRange = LinearMapping<30.0, 15.0, 2>;
 using TestFrequency = LinearMapping<10.0, 2.0, 17>;
 using TestWind = LinearMapping<0.0, 1.0, 17>;
-using TestSpectrum = Grid2D<TestRange, TestFrequency>;
+using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
 
 // 帧类型的基本布局和行为。
 static_assert(sizeof(TestSpectrum) == sizeof(std::array<double, 34>));
@@ -62,8 +62,9 @@ static_assert(!std::same_as<TestSpectrum, Grid2D<TestRange, ShiftedFrequency>>);
 
 // 径向风计算入口。
 template<class T>
-concept CanCalculate = requires(const T &value, TestWind wind) { RadialWindCalculation::Calc(value, wind); };
+concept CanCalculate = requires(const T &value) { RadialWindCalculation::Calc(value); };
 static_assert(CanCalculate<TestSpectrum>);
+static_assert(!CanCalculate<Grid2D<TestRange, TestFrequency>>);
 
 // 径向风帧的基本读写。
 int main()

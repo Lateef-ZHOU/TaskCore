@@ -68,7 +68,7 @@ private:
 using TestRange = LinearMapping<100.0, 30.0, 2>;
 using TestFrequency = LinearMapping<0.0, 1.0, 8>;
 using TestWind = LinearMapping<-3.5, 1.0, 8>;
-using TestSpectrum = Grid2D<TestRange, TestFrequency>;
+using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
 using TestChannel = DAQChannel<TestRange, TestFrequency, TestWind>;
 class TestCollector final : public TypedDAQCollector<TestChannel>
 {
@@ -89,7 +89,7 @@ private:
         for (int row = 0; row < TestRange::count; ++row)
             for (int column = 0; column < TestFrequency::count; ++column)
                 (*values)[row * TestFrequency::count + column] = 1.0 + 100.0 * std::exp(-(column - 4.0) * (column - 4.0) / 2.0);
-        return Frame{TestChannel(std::move(values), TestWind{})};
+        return Frame{TestChannel(std::move(values))};
     }
     QThread *processedOn_ = nullptr;
 };

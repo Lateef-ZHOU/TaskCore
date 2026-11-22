@@ -14,7 +14,7 @@
 // RadialWindCalculation — 功率谱 → 逐距离点的径向风速 + CNR
 //
 // 一帧谱是距离点数 × 频点数的行主序矩阵，每一行是该距离点的一条频谱。
-// 拟合峰位 x0 是频点坐标；风速由调用方交入的「下标 → 风速」映射给出（均匀或非均匀皆可），
+// 拟合峰位 x0 是频点坐标；风速由谱类型携带的「下标 → 风速」映射给出（均匀或非均匀皆可），
 // 族基不持有波长、零风速参考等型号标定知识；分数下标在相邻两点间线性插值。
 // 信号功率 = sqrt(2π)·|A·w|；噪声 = |d|·频点数；CNR = 10·log10(signal/noise)。
 //
@@ -47,7 +47,7 @@ struct Result
 };
 
 template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-[[nodiscard]] Result<Range> Calc(const Grid2D<Range, Frequency> &spectrum, Wind)
+[[nodiscard]] Result<Range> Calc(const Grid2D<Range, Frequency, Wind> &spectrum)
 {
     static_assert(Wind::count == Frequency::count, "风速映射的点数须与频率轴一致");
     if constexpr (Frequency::count < 2) return {};

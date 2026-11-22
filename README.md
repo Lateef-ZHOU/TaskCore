@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：谱类型携带风速映射（用户定）
+
+DAQ 功率谱使用 `Grid2D<Range, Frequency, Wind>`，频率轴与风速换算在类型上绑定，防止将一张谱与另一套同点数标定错误组合。`RadialWindCalculation::Calc` 只接收谱并从其类型推导 `Wind`；`DAQChannel` 删除 `windMapping` 对象和对应构造重载，频率、风速数值及运行行为不变。
+
+验证：FamilyCore Release 构建通过，CTest 16/16。
+
 ## 2026-11-22：世界指向历史移出模型层（用户定）
 
 `WorldPoseHistory` 与 `WorldPoseHistoryPtr` 移至 ChartCore 的 `ChartTypes.h`，`GimbalModel.h` 只保留位形模型及正逆解。FamilyCore 不再为绘图/仿真采样历史保留别名或测试，也不因此引入 ChartCore 反向依赖。
@@ -19,7 +25,7 @@
 
 ## 2026-11-21：容器迁入绘图库（用户定）
 
-映射改名 `LinearMapping`（线性）与 `NonLinearMapping`（非线性；逐点表只要求有限且单调，允许相等）；非单调的逐点值（如分段风速）用 `TableMapping`，不做单调校验，轴仍用 `NonLinearMapping`。二维谱、一维数组与带时间的剖面帧改由绘图库提供：`Grid2D<RowAxis, ColumnAxis>`、`Array1D<Axis>`（径向风与 CNR 合并为同一容器）、`TimedArray1D<Axis, T>`（墙钟时间 + 运行时缩放；剖面缩放为 sin 仰角）。`DAQChannel<Range, Frequency>` 分持原谱 `spectrum`（落盘）与去噪谱 `denoised`（绘图与风速/CNR 拟合，`displaySpectrum()` 取用）；DAQ 侧别名 `WindProfileFrame<Range> = TimedArray1D<Range, std::optional<LinAlg::Vec3>>`。FamilyCore 的 DAQ 头包含 ChartCore 的 `AxisMapping.h`/`DataArrays.h`，ChartCore 不再包含 `DAQFamily/`；库目标不编译 DAQ 头，测试经 `Lidar::ChartData` 接口目标取头。
+映射改名 `LinearMapping`（线性）与 `NonLinearMapping`（非线性；逐点表只要求有限且单调，允许相等）；非单调的逐点值（如分段风速）用 `TableMapping`，不做单调校验，轴仍用 `NonLinearMapping`。二维谱、一维数组与带时间的剖面帧改由绘图库提供：`Grid2D<RowAxis, ColumnAxis>`、`Array1D<Axis>`（径向风与 CNR 合并为同一容器）、`TimedArray1D<Axis, T>`（墙钟时间 + 运行时缩放；剖面缩放为 sin 仰角）。`DAQChannel<Range, Frequency, Wind>` 分持原谱 `spectrum`（落盘）与去噪谱 `denoised`（绘图与风速/CNR 拟合，`displaySpectrum()` 取用）；DAQ 侧别名 `WindProfileFrame<Range> = TimedArray1D<Range, std::optional<LinAlg::Vec3>>`。FamilyCore 的 DAQ 头包含 ChartCore 的 `AxisMapping.h`/`DataArrays.h`，ChartCore 不再包含 `DAQFamily/`；库目标不编译 DAQ 头，测试经 `Lidar::ChartData` 接口目标取头。
 
 ## 2026-11-20：帧直接携带映射，删除 DAQParams（用户定）
 
