@@ -55,23 +55,10 @@ inline constexpr std::array<double, 3> minusY{0.0, -1.0, 0.0};
 inline constexpr std::array<double, 3> minusZ{0.0, 0.0, -1.0};
 } // namespace GimbalModelAxes
 
-// 无数据的模型标记，仅供 GimbalModelLike 识别本族；不公开基类析构或容器入口。
-class GimbalModelBase
-{
-public:
-    GimbalModelBase() = default;
-    GimbalModelBase(const GimbalModelBase &) = default;
-    GimbalModelBase &operator=(const GimbalModelBase &) = default;
-    GimbalModelBase(GimbalModelBase &&) = default;
-    GimbalModelBase &operator=(GimbalModelBase &&) = default;
-protected:
-    ~GimbalModelBase() = default;
-};
-
 // 完整模型接口：反解返回自身类型；不证明有解、唯一或正反解互逆。
 // 仅在完整类型的使用处检查，不能在派生类定义完成前求值。
 template <class T>
-concept GimbalModelLike = std::derived_from<T, GimbalModelBase> && requires(const SO3 &orientation)
+concept GimbalModelLike = requires(const SO3 &orientation)
 {
     { T::fromOrientation(orientation) } -> std::same_as<T>;
 };
@@ -111,7 +98,7 @@ concept GimbalModelLike = std::derived_from<T, GimbalModelBase> && requires(cons
 //   SO3::exp 都不检查，由具体模型的作者保证。
 // ============================================================
 template <std::array<double, 3>... Axes>
-class GimbalModel : public GimbalModelBase
+class GimbalModel
 {
     static constexpr auto kAxes = std::array{Axes...};
     std::array<double, kAxes.size()> values_;
@@ -126,10 +113,9 @@ public:
     //   · **圆周差**：每根关节都是一圈，0° 与 360° 是同一处，直接相减在跨零时会得出近一整圈的假距离——实机：
     //     命令 0°、停在 359.97°，差 359.97 实为 0.03。算法（用户提出）：两角差的绝对值超过半周，就取 360 − |差|。
     //   · **取最大者**：保持"每轴都在容差内"的含义，族级收集器的容差照旧按单轴度数给。
-    // 仅接收两个同型的完整模型（WorldModel 与 PanTiltModel 比不了）；调用面写具体型（PanTiltModel::distance）。
-    // 同型实例须保持相同轴数、轴序和轴向；concept 只检查接口，不验证这些配置。
-    template <GimbalModelLike Model>
-    [[nodiscard]] static double distance(const Model &a, const Model &b)
+    // 仅接收当前轴配置的两个位形（WorldModel 与 PanTiltModel 比不了）；调用面写具体型（PanTiltModel::distance）。
+    // 参数类型直接固定轴数、轴序和轴向，距离计算不要求模型提供反解。
+    [[nodiscard]] static double distance(const GimbalModel &a, const GimbalModel &b)
     {
         double worst = 0.0;
         [&]<std::size_t... I>(std::index_sequence<I...>) {
