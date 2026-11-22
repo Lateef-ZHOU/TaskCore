@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <ranges>
 #include <QByteArray>
@@ -170,7 +171,7 @@ private:
     }
 
     // [独立线程] 每帧一个 JSON；通道按元组顺序写出。
-    template <DAQChannelLike... Channels>
+    template <class... Channels>
     static void writeFrame(const DAQParameters &context, const RxTime at,
         const std::tuple<Channels...> &channels, const QString &card)
     {
@@ -199,9 +200,13 @@ private:
     }
 
     // 一路通道：三条轴、功率谱、径向风与 CNR。
-    template<class Range, class Frequency, class Wind>
-    static void writeChannel(Writer &out, const DAQChannel<Range, Frequency, Wind> &channel, bool &first)
+    template<class Channel>
+    static void writeChannel(Writer &out, const Channel &channel, bool &first)
     {
+        using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
+        using Range = typename Spectrum::RowAxisType;
+        using Frequency = typename Spectrum::ColumnAxisType;
+        using Wind = typename Spectrum::WindType;
         if (!first) out.raw(",");
         first = false;
         out.raw("{");

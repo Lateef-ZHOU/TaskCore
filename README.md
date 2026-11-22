@@ -2,6 +2,14 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：通道结果归官邸（用户定）
+
+删除 `DAQChannel`、`DAQChannelLike` 和 `TypedDAQCollector`。各官邸直接继承 `DAQCollector`，自有通道结果类型与 `Frame` 元组，并持有 `optional<Frame>`、`channels()`、`settled()` 和 `onFeed()`；径向风/CNR 由官邸调用共享算法生成。`DAQDevice` 仅要求通道提供 `RangeType`，保存层从帧内 `Grid2D` 推导轴，静态类型链不变。
+
+迁移后未重新抽基：公共代码只剩少量帧状态和字段形状，没有值得恢复的统一通道包装。
+
+验证：FamilyCore Release 构建通过，CTest 16/16。
+
 ## 2026-11-22：风场读取移出族层（用户定）
 
 `WindProfile` 只保留多波束反演，不再提供 `windAt`/`hasValidGrid`。读取既有风场并插值是仿真官邸的消费者需求，已迁入 `LidarForward`；FamilyCore 的简单测试引用同步删除，cdl5 混合门测试使用局部插值辅助，不引入仿真依赖。
@@ -241,7 +249,7 @@ GMBFamily / DAQFamily 是纯 C++ 族接口，继承 FamilyBase<Request, Collecto
 
 RunAwaiter 成功汇总时，将设备引用、按值请求参数和只读 Collector 份额复制到结果槽，再移动交给协程；不复制 Collector 内的采集数组。DAQDevice 显式包含族接口与共同实现所在的 FamilyBase.h，不借用等待器的间接包含。
 
-DAQCollector 只提供参数、帧时刻及收集契约；TypedDAQCollector<Channels...> 持有 optional<tuple<Channels...>>。型号 assemble 在收包线程凑齐字节并解析通道，标准 DAQChannel<Spec> 构造时计算径向风/CNR，处理完成后才判齐及 CAS 摘槽。主线程 onConsume 按通道发信号、提交 detached 保存、维护最近四束环，并在同步点反演风廓线；没有独立 DAQ 处理线程、锚点或启动交接。
+DAQCollector 只提供参数、帧时刻及收集契约。官邸自有通道结果类型和 Frame 元组，收包线程凑齐字节后直接生成结果并判齐，再由 CAS 摘槽；径向风/CNR 由官邸调用共享算法生成。主线程 onConsume 按通道发信号、提交 detached 保存、维护最近四束环，并在同步点按通道 RangeType 反演风廓线；没有独立 DAQ 处理线程、统一通道包装或启动交接。
 
 末端析构首句执行 PreDestruction；DAQ 先取消本层单卡协程，再接续 Device 同步关闭 Handle、撤运行槽及锁，保护尚在的派生成员。中间层析构不重复调用预析构。处理期间占住收包循环，耗时计入看门狗等待，关闭也要等当前处理结束；大帧、多卡场景的耗时余量尚需实测。
 

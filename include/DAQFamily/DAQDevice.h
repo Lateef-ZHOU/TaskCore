@@ -50,9 +50,9 @@ template <HandleLike HandleT, DAQCollectorLike CollectorT>
 class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
 {
     // 仅推导各通道结果类型，不构造数据或擦除轴。
-    template<class... Ranges, class... Frequencies, class... Winds>
-    static auto profileTypes(const std::tuple<DAQChannel<Ranges, Frequencies, Winds>...> &)
-        -> std::tuple<std::shared_ptr<const TimedArray1D<Ranges, std::optional<LinAlg::Vec3>>>...>;
+    template<class... Channels>
+    static auto profileTypes(const std::tuple<Channels...> &)
+        -> std::tuple<std::shared_ptr<const TimedArray1D<typename Channels::RangeType, std::optional<LinAlg::Vec3>>>...>;
 public:
     // 元组仅复制小型只读份额；不保活 Collector 的原始收包缓冲。Qt 边界传递此共享元组。
     using Channels = std::shared_ptr<const typename CollectorT::Frame>;
@@ -175,12 +175,12 @@ private:
     template <std::size_t I>
     auto invert(const CollectorT &frame) const
     {
-        return [&]<class Range, class Frequency, class Wind>(const DAQChannel<Range, Frequency, Wind> &) {
-            std::array<WindProfile::Input<Range>, WindProfile::kBeams> inputs;
-            for (std::size_t beam = 0; beam < inputs.size(); ++beam)
-                inputs[beam] = {beams_[beam]->parameters.pose, std::get<I>(beams_[beam]->channels()).radialWind};
-            return WindProfile::Calc<Range>(inputs, frame.frameTime());
-        }(std::get<I>(frame.channels()));
+        using Channel = std::tuple_element_t<I, typename CollectorT::Frame>;
+        using Range = typename Channel::RangeType;
+        std::array<WindProfile::Input<Range>, WindProfile::kBeams> inputs;
+        for (std::size_t beam = 0; beam < inputs.size(); ++beam)
+            inputs[beam] = {beams_[beam]->parameters.pose, std::get<I>(beams_[beam]->channels()).radialWind};
+        return WindProfile::Calc<Range>(inputs, frame.frameTime());
     }
 
     // 最近四束完成帧（主线程独写），满后新帧覆盖最旧一帧。

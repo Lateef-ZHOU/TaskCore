@@ -6,6 +6,7 @@
 #include <functional>
 #include <filesystem>
 #include "DAQFamily/DAQDevice.h"
+#include "DAQFamily/RadialWind.h"
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -69,17 +70,39 @@ using TestRange = LinearMapping<100.0, 30.0, 2>;
 using TestFrequency = LinearMapping<0.0, 1.0, 8>;
 using TestWind = LinearMapping<-3.5, 1.0, 8>;
 using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
-using TestChannel = DAQChannel<TestRange, TestFrequency, TestWind>;
-class TestCollector final : public TypedDAQCollector<TestChannel>
+struct TestChannel
+{
+    using RangeType = TestRange;
+    const char *name = nullptr;
+    std::shared_ptr<const TestSpectrum> spectrum;
+    std::shared_ptr<const TestSpectrum> denoised;
+    [[nodiscard]] const std::shared_ptr<const TestSpectrum> &displaySpectrum() const noexcept { return spectrum; }
+    std::shared_ptr<const Array1D<TestRange>> radialWind;
+    std::shared_ptr<const Array1D<TestRange>> cnr;
+};
+
+[[nodiscard]] TestChannel makeTestChannel(std::unique_ptr<TestSpectrum> values)
+{
+    auto radial = RadialWindCalculation::Calc(*values);
+    return {nullptr, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
+}
+
+class TestCollector final : public DAQCollector
 {
 public:
-    explicit TestCollector(const DAQParameters &p) : TypedDAQCollector(p) {}
+    using Frame = std::tuple<TestChannel>;
+    [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
+    [[nodiscard]] bool settled() const override { return frame_.has_value(); }
+    explicit TestCollector(const DAQParameters &p) : DAQCollector(p) {}
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
     int timeoutMs() const override { return 0; }
     [[nodiscard]] QThread *processedOn() const noexcept { return processedOn_; }
 private:
+    std::optional<Frame> frame_;
+    void onFeed(const Feed &item, const RxTime at) override { frame_ = assemble(item, at); }
+
     // 每口料即一整帧：在收包线程解析与处理。
-    std::optional<Frame> assemble(std::span<const unsigned char> bytes, RxTime at) override
+    std::optional<Frame> assemble(std::span<const unsigned char> bytes, RxTime at)
     {
         if (bytes.data() != inputBytes || bytes.size() != sizeof(inputBytes) || bytes[1] != 0 || bytes[2] != 0xff)
             return std::nullopt;
@@ -89,7 +112,7 @@ private:
         for (int row = 0; row < TestRange::count; ++row)
             for (int column = 0; column < TestFrequency::count; ++column)
                 (*values)[row * TestFrequency::count + column] = 1.0 + 100.0 * std::exp(-(column - 4.0) * (column - 4.0) / 2.0);
-        return Frame{TestChannel(std::move(values))};
+        return Frame{makeTestChannel(std::move(values))};
     }
     QThread *processedOn_ = nullptr;
 };
@@ -119,8 +142,6 @@ private:
         DAQDevice::PreDestruction();
     }
 };
-struct FakeChannel {};
-static_assert(DAQChannelLike<TestChannel> && !DAQChannelLike<FakeChannel>);
 static_assert(!std::derived_from<DAQFamily, QObject> && std::derived_from<TestDevice, TestHandle>);
 
 template<class Predicate> bool until(Predicate predicate)

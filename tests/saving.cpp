@@ -1,4 +1,5 @@
 #include "DAQFamily/AcqSaver.h"
+#include "DAQFamily/RadialWind.h"
 #include <array>
 #include <atomic>
 #include <thread>
@@ -86,7 +87,27 @@ using SavedARange = LinearMapping<0.0, 15.0, 2>;
 using SavedAFrequency = LinearMapping<0.0, 1.0, 4>;
 using SavedAWind = LinearMapping<-1.1625, 0.775, 4>;
 using SavedASpectrum = Grid2D<SavedARange, SavedAFrequency, SavedAWind>;
-using SavedAChannel = DAQChannel<SavedARange, SavedAFrequency, SavedAWind>;
+
+template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+struct SavedChannel
+{
+    using RangeType = Range;
+    const char *name;
+    std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
+    std::shared_ptr<const Grid2D<Range, Frequency, Wind>> denoised;
+    [[nodiscard]] const std::shared_ptr<const Grid2D<Range, Frequency, Wind>> &displaySpectrum() const noexcept { return spectrum; }
+    std::shared_ptr<const Array1D<Range>> radialWind;
+    std::shared_ptr<const Array1D<Range>> cnr;
+};
+
+template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+[[nodiscard]] SavedChannel<Range, Frequency, Wind> makeSavedChannel(std::unique_ptr<Grid2D<Range, Frequency, Wind>> values, const char *name)
+{
+    auto radial = RadialWindCalculation::Calc(*values);
+    return {name, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
+}
+
+using SavedAChannel = SavedChannel<SavedARange, SavedAFrequency, SavedAWind>;
 constexpr std::array<double, 3> savedBEdges() { return {0.0, 15.0, 75.0}; }
 using SavedBRange = NonLinearMapping<savedBEdges>;
 // B 路要造缺测风速：频率轴照常，只把「下标 → 风速」映射换成恒 NaN。
@@ -96,21 +117,26 @@ struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
     [[nodiscard]] static double interpolate(double) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
 };
 using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency, MissingWind>;
-using SavedBChannel = DAQChannel<SavedBRange, SavedAFrequency, MissingWind>;
+using SavedBChannel = SavedChannel<SavedBRange, SavedAFrequency, MissingWind>;
 // 轴的有效性由映射类型自己校验；这里直接验证表检查本身。
 static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 75.0}));
 static_assert(MappingDetail::monotonic(std::array{75.0, 15.0, 0.0}));
 static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 15.0}));
 static_assert(!MappingDetail::monotonic(std::array{0.0, 15.0, 10.0}));
 using ProfileRange = LinearMapping<10.0, 10.0, 4>;
-class SavedFrame final : public TypedDAQCollector<SavedAChannel, SavedBChannel>
+class SavedFrame final : public DAQCollector
 {
 public:
-    explicit SavedFrame(const DAQParameters &p) : TypedDAQCollector(p) {}
+    using Frame = std::tuple<SavedAChannel, SavedBChannel>;
+    [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
+    [[nodiscard]] bool settled() const override { return frame_.has_value(); }
+    explicit SavedFrame(const DAQParameters &p) : DAQCollector(p) {}
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }
 private:
-    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime at) override
+    std::optional<Frame> frame_;
+    void onFeed(const Feed &item, const RxTime at) override { frame_ = assemble(item, at); }
+    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime at)
     {
         frameTime_ = at;
         const std::array<double, 8> values{1, 2, 9, 2, 1, 3, 8, 3};
@@ -118,7 +144,7 @@ private:
         auto b = std::make_unique<SavedBSpectrum>();
         std::copy(values.begin(), values.end(), a->begin());
         std::copy(values.begin(), values.end(), b->begin());
-        return Frame{SavedAChannel(std::move(a), "A"), SavedBChannel(std::move(b), "B")};
+        return Frame{makeSavedChannel(std::move(a), "A"), makeSavedChannel(std::move(b), "B")};
     }
 };
 static_assert(DAQCollectorLike<SavedFrame>);
@@ -127,20 +153,25 @@ using SingleBinRange = LinearMapping<0.0, 15.0, 2>;
 using SingleBinFrequency = LinearMapping<0.0, 1.0, 1>;
 using SingleBinWind = LinearMapping<-1.1625, 0.775, 1>;
 using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency, SingleBinWind>;
-using SingleBinChannel = DAQChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
-class SingleBinFrame final : public TypedDAQCollector<SingleBinChannel>
+using SingleBinChannel = SavedChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
+class SingleBinFrame final : public DAQCollector
 {
 public:
-    explicit SingleBinFrame(const DAQParameters &p) : TypedDAQCollector(p) {}
+    using Frame = std::tuple<SingleBinChannel>;
+    [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
+    [[nodiscard]] bool settled() const override { return frame_.has_value(); }
+    explicit SingleBinFrame(const DAQParameters &p) : DAQCollector(p) {}
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }
 private:
-    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime at) override
+    std::optional<Frame> frame_;
+    void onFeed(const Feed &item, const RxTime at) override { frame_ = assemble(item, at); }
+    std::optional<Frame> assemble(std::span<const unsigned char>, RxTime at)
     {
         frameTime_ = at;
         auto values = std::make_unique<SingleBinSpectrum>();
         (*values)[0] = 3; (*values)[1] = 4;
-        return Frame{SingleBinChannel(std::move(values), "A")};
+        return Frame{makeSavedChannel(std::move(values), "A")};
     }
 };
 
