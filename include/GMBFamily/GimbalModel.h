@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <chrono>
-#include <concepts>
 #include <numbers>
 #include <span>
 #include <tuple>
@@ -55,14 +54,6 @@ inline constexpr std::array<double, 3> minusX{-1.0, 0.0, 0.0};
 inline constexpr std::array<double, 3> minusY{0.0, -1.0, 0.0};
 inline constexpr std::array<double, 3> minusZ{0.0, 0.0, -1.0};
 } // namespace GimbalModelAxes
-
-// 完整模型接口：反解返回自身类型；不证明有解、唯一或正反解互逆。
-// 仅在完整类型的使用处检查，不能在派生类定义完成前求值。
-template <class T>
-concept GimbalModelLike = requires(const SO3 &orientation)
-{
-    { T::fromOrientation(orientation) } -> std::same_as<T>;
-};
 
 // ============================================================
 // GimbalModel — 一台云台的**一个位形**（关节列表，每根关节自带当前值）：位形 ↔ 朝向
@@ -275,9 +266,6 @@ public:
         return {world.azimuth(), world.elevation()};
     }
 };
-
-static_assert(GimbalModelLike<WorldModel>);
-static_assert(GimbalModelLike<PanTiltModel>);
 
 // 按到料时刻排列的世界指向；采样者按前值保持解释相邻回报之间的区间。
 using WorldPoseHistory = std::vector<std::pair<std::chrono::system_clock::time_point, WorldModel>>;

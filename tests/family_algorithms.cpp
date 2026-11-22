@@ -1,5 +1,6 @@
 #include <array>
 #include <chrono>
+#include <concepts>
 #include <cmath>
 #include <memory>
 #include <limits>
@@ -21,27 +22,13 @@ static_assert(noexcept(Wrap360(0.0)));
 using TestModel = GimbalModel<GimbalModelAxes::minusZ>;
 static_assert(sizeof(WorldModel) == 3 * sizeof(double)); // 固定轴向不占用模型实例存储
 static_assert(sizeof(PanTiltModel) == 2 * sizeof(double));
-struct MissingInverse : TestModel {};
-struct WrongInverseResult : TestModel {
-    static WorldModel fromOrientation(const SO3 &);
-};
-struct InheritedInverse : WorldModel {};
-struct UnrelatedModel {
-    static UnrelatedModel fromOrientation(const SO3 &);
-};
-class PrivateModel : private TestModel {
-public:
-    static PrivateModel fromOrientation(const SO3 &);
-};
-static_assert(!GimbalModelLike<TestModel> && !GimbalModelLike<MissingInverse>);
-static_assert(!GimbalModelLike<WrongInverseResult> && !GimbalModelLike<InheritedInverse>);
-static_assert(GimbalModelLike<UnrelatedModel> && GimbalModelLike<PrivateModel>);
+struct UnrelatedModel {};
+class PrivateModel : private TestModel {};
 template<class T> concept ModelDistanceAvailable = requires(const T &a, const T &b) {
     { T::distance(a, b) } -> std::same_as<double>;
 };
 static_assert(ModelDistanceAvailable<WorldModel> && ModelDistanceAvailable<PanTiltModel>);
-static_assert(ModelDistanceAvailable<TestModel> && ModelDistanceAvailable<MissingInverse>);
-static_assert(ModelDistanceAvailable<WrongInverseResult> && ModelDistanceAvailable<InheritedInverse>);
+static_assert(ModelDistanceAvailable<TestModel>);
 static_assert(!ModelDistanceAvailable<UnrelatedModel> && !ModelDistanceAvailable<PrivateModel>);
 static_assert(!std::is_convertible_v<WorldModel*, std::array<double, 3>*>);
 static_assert(!std::is_convertible_v<PanTiltModel*, std::array<double, 2>*>);
