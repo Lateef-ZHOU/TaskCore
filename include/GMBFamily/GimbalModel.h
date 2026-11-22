@@ -47,9 +47,12 @@
 // 固定的关节轴向直接作为 C++20 值模板实参，模型实例不再保存轴向或指针。
 namespace GimbalModelAxes
 {
-inline constexpr std::array<double, 3> minusZ{0.0, 0.0, -1.0};
-inline constexpr std::array<double, 3> x{1.0, 0.0, 0.0};
+inline constexpr std::array<double, 3> plusX{1.0, 0.0, 0.0};
+inline constexpr std::array<double, 3> plusY{0.0, 1.0, 0.0};
+inline constexpr std::array<double, 3> plusZ{0.0, 0.0, 1.0};
+inline constexpr std::array<double, 3> minusX{-1.0, 0.0, 0.0};
 inline constexpr std::array<double, 3> minusY{0.0, -1.0, 0.0};
+inline constexpr std::array<double, 3> minusZ{0.0, 0.0, -1.0};
 } // namespace GimbalModelAxes
 
 // 无数据的模型标记，仅供 GimbalModelLike 识别本族；不公开基类析构或容器入口。
@@ -174,7 +177,7 @@ protected:
 // R·SO(2)，翻滚是那根纤维的坐标。对"我要指哪"而言它不关心，给个代表元即可；对"基座架成什么样"
 // 而言它是实打实的物理，那一处必须显式给。
 // ============================================================
-class WorldModel : public GimbalModel<GimbalModelAxes::minusZ, GimbalModelAxes::x, GimbalModelAxes::minusY>
+class WorldModel : public GimbalModel<GimbalModelAxes::minusZ, GimbalModelAxes::plusX, GimbalModelAxes::minusY>
 {
 public:
     // 摆到这个世界朝向：三个角任意实数，各折进自己的窗、不坍缩。翻滚默认 0（见类注）。
@@ -212,7 +215,7 @@ private:
     // 构造与反解换基共用同一份固定轴向，反解无需构造归零位形。
     static constexpr std::array<LinAlg::Vec3, 3> kAxes{
         LinAlg::Vec3{GimbalModelAxes::minusZ[0], GimbalModelAxes::minusZ[1], GimbalModelAxes::minusZ[2]},
-        LinAlg::Vec3{GimbalModelAxes::x[0], GimbalModelAxes::x[1], GimbalModelAxes::x[2]},
+        LinAlg::Vec3{GimbalModelAxes::plusX[0], GimbalModelAxes::plusX[1], GimbalModelAxes::plusX[2]},
         LinAlg::Vec3{GimbalModelAxes::minusY[0], GimbalModelAxes::minusY[1], GimbalModelAxes::minusY[2]}};
 
     // 极点带宽：|cos θ₂| ≤ kPoleCos 按"光指着极点"收（本模型反解使用，双轴模型复用结果）。
@@ -264,7 +267,7 @@ private:
 // **反解 `fromOrientation`：朝向 → 位形**：目标的翻滚直接忽略（用户定：双轴对翻滚无计可施，需求只要指向），
 // 前两轴与 WorldModel 一致，复用其反解的前两个分量——水平 [0°,360°)、俯仰 [−90°,90°]，两极折进水平角，与 WorldModel 同一套。
 // ============================================================
-class PanTiltModel : public GimbalModel<GimbalModelAxes::minusZ, GimbalModelAxes::x>
+class PanTiltModel : public GimbalModel<GimbalModelAxes::minusZ, GimbalModelAxes::plusX>
 {
 public:
     // 摆到这个位形：两个角任意实数，各折进自己的窗、不坍缩；设备行程不在此判（归官邸）。
