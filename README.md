@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：DAQ 帧与算法合并入口（用户定）
+
+`DAQFrames.h` 统一承载 `WindProfileFrame`、径向风/CNR 计算和多波束风廓线反演，删除 `RadialWind.h` 与 `WindProfile.h`。各官邸及测试只包含该入口，算法实现、数据布局和运行行为不变。
+
+验证：FamilyCore Release 构建通过，CTest 16/16。
+
 ## 2026-11-22：通道结果归官邸（用户定）
 
 删除 `DAQChannel`、`DAQChannelLike` 和 `TypedDAQCollector`。各官邸直接继承 `DAQCollector`，自有通道结果类型与 `Frame` 元组，并持有 `optional<Frame>`、`channels()`、`settled()` 和 `onFeed()`；径向风/CNR 由官邸调用共享算法生成。`DAQDevice` 仅要求通道提供 `RangeType`，保存层从帧内 `Grid2D` 推导轴，静态类型链不变。

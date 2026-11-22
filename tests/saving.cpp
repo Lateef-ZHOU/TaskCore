@@ -1,5 +1,5 @@
 #include "DAQFamily/AcqSaver.h"
-#include "DAQFamily/RadialWind.h"
+#include "DAQFamily/DAQFrames.h"
 #include <array>
 #include <atomic>
 #include <thread>

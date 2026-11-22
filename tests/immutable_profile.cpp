@@ -1,4 +1,4 @@
-#include "DAQFamily/WindProfile.h"
+#include "DAQFamily/DAQFrames.h"
 #include "WallClockHistory.h"
 #include <type_traits>
 #include <utility>

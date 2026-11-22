@@ -9,8 +9,8 @@
 #include <span>
 #include <type_traits>
 #include <vector>
-#include "DAQFamily/RadialWind.h"
-#include "DAQFamily/WindProfile.h"
+#include "DAQFamily/DAQFrames.h"
+#include "DAQFamily/DAQFrames.h"
 #include "WallClockHistory.h"
 #include "SO3.h"
 #include "GMBFamily/GimbalModel.h"

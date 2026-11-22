@@ -11,7 +11,7 @@
 #include "RunBase.h"
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
-#include "DAQFamily/WindProfile.h"
+#include "DAQFamily/DAQFrames.h"
 static_assert(AwaitableDevice<GMBFamily>);
 static_assert(AwaitableDevice<DAQFamily>);
 namespace {

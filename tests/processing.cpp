@@ -6,7 +6,7 @@
 #include <functional>
 #include <filesystem>
 #include "DAQFamily/DAQDevice.h"
-#include "DAQFamily/RadialWind.h"
+#include "DAQFamily/DAQFrames.h"
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QElapsedTimer>
