@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：风廓线查询使用逆映射（用户定）
+
+`windAt` 通过 `Range::indexAt(heightM / frame.scale)` 取得分数下标，再插值风矢量，不再分别实现均匀/非均匀和递增/递减查找。`hasValidGrid` 只检查缩放有限且非零及端点有限，递减轴和负缩放均可查询；`TableMapping` 不参与反查。
+
+验证：FamilyCore CTest 16/16；风廓线专项覆盖均匀、非均匀、递减、负缩放、域外端点和缺测，主程序及 simonly 回归通过。
+
 ## 2026-11-22：风速插值归 Mapping（用户定）
 
 径向风计算直接调用 `Wind::interpolate(p.x0)`，删除 `windAtBin` 辅助函数。CDL5 验收点改为直接检查 `Cdl5Wind::interpolate`，分数峰位和分段换算结果不变。

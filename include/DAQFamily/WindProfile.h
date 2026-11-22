@@ -1,10 +1,8 @@
 #pragma once
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <vector>
 #include <memory>
@@ -39,49 +37,26 @@ namespace WindProfile
         std::shared_ptr<const Array1D<Range>> ws; ///< 逐点径向风速；距离轴由类型确定
     };
 
-    // 正仰角对应递增高度网格；距离轴顺序在编译期校验。
-    template<MappingLike Range>
+    // 运行时缩放有限且非零即可；递增、递减及负缩放统一由单调映射的反查处理。
+    template<MonotonicMappingLike Range>
     [[nodiscard]] bool hasValidGrid(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &frame) noexcept
     {
-        if (!(frame.scale > 0.0) || !std::isfinite(frame.start())
-            || !std::isfinite(frame.position(frame.size() - 1))) return false;
-        if constexpr (Range::uniform) return frame.step() > 0.0;
-        else return frame.size() < 2 || frame.position(0) < frame.position(1);
+        return frame.scale != 0.0 && std::isfinite(frame.scale)
+            && std::isfinite(frame.start()) && std::isfinite(frame.position(frame.size() - 1));
     }
 
-    template<MappingLike Range>
+    template<MonotonicMappingLike Range>
     [[nodiscard]] std::optional<LinAlg::Vec3> windAt(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &frame,
                                                    const double heightM) noexcept
     {
         if (!hasValidGrid(frame) || !std::isfinite(heightM)) return std::nullopt;
-        const double start = frame.start();
-        if (heightM <= start || frame.size() == 1) return frame.front();
-        if (heightM >= frame.position(frame.size() - 1)) return frame.back();
-        std::size_t low;
-        double fraction;
-        if constexpr (Range::uniform)
-        {
-            const double step = frame.step();
-            const double position = (heightM - start) / step;
-            low = static_cast<std::size_t>(position);
-            if (low >= frame.size() - 1) return frame.back();
-            if (heightM == frame.position(low)) return frame[low];
-            if (heightM == frame.position(low + 1)) return frame[low + 1];
-            fraction = position - static_cast<double>(low);
-        }
-        else
-        {
-            const auto gates = std::views::iota(std::size_t{0}, frame.size());
-            const auto high = *std::ranges::lower_bound(gates, heightM, {}, [&frame](std::size_t gate) {
-                return frame.position(gate);
-            });
-            const auto upper = frame.position(high);
-            if (heightM == upper) return frame[high];
-            low = high - 1;
-            const auto lower = frame.position(low);
-            if (!(upper > lower)) return frame[high]; // 允许相等的坐标表：退化区间直接取端点
-            fraction = (heightM - lower) / (upper - lower);
-        }
+        const double index = Range::indexAt(heightM / frame.scale);
+        if (!std::isfinite(index)) return std::nullopt;
+        if (index <= 0.0 || frame.size() == 1) return frame.front();
+        if (index >= static_cast<double>(frame.size() - 1)) return frame.back();
+        const auto low = static_cast<std::size_t>(index);
+        if (index == static_cast<double>(low)) return frame[low];
+        const double fraction = index - static_cast<double>(low);
         if (!frame[low] || !frame[low + 1]) return std::nullopt;
         return *frame[low] * (1.0 - fraction) + *frame[low + 1] * fraction;
     }

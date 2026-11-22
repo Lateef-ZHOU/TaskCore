@@ -52,10 +52,18 @@ constexpr std::array<double, 3> descendingEdges() { return {75.0, 15.0, 0.0}; }
 using DescendingRange = NonLinearMapping<descendingEdges>;
 static_assert(DescendingRange::count == 2 && DescendingRange::stop == 0.0
     && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
+static_assert(TestRange::indexAt(37.5) == 0.5 && TestRange::indexAt(-100.0) == 0.0
+    && TestRange::indexAt(1000.0) == 2.0);
+static_assert(DescendingRange::indexAt(30.0) == 0.75);
+static_assert(DescendingRange::indexAt(100.0) == 0.0 && DescendingRange::indexAt(-10.0) == 2.0);
+using TinyStepRange = LinearMapping<10.0, 1e-20, 3>;
+static_assert(TinyStepRange::indexAt(100.0) == 0.0);
 
 // 非单调表映射（风速等值映射）：不做单调校验，逐点取值。
 constexpr std::array<double, 3> windTable() { return {5.0, 1.0, 3.0}; }
 using WindTable = TableMapping<windTable>;
+static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
+static_assert(!MonotonicMappingLike<WindTable>);
 static_assert(WindTable::count == 2 && WindTable::at(0) == 5.0 && WindTable::at(2) == 3.0);
 static_assert(WindTable::interpolate(0.5) == 3.0);
 
