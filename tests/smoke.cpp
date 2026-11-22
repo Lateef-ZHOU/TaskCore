@@ -66,8 +66,5 @@ int main(int argc, char **argv)
     Frame frame{now, 1.0};
     frame[0] = LinAlg::Vec3{1,2,3};
     if (!WindProfile::hasValidGrid(frame) || frame.start() != 100.0 || frame.at != now) return 1;
-    const WorldModel world(35.0, 60.0);
-    const WorldPoseHistory history{{now, world}};
-    if (history.front().first != now) return 2;
     return 0;
 }

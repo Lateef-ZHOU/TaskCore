@@ -94,8 +94,6 @@ int main()
     auto &frame = *frameOwner;
     if (!WindProfile::hasValidGrid(frame) || frame.start() != 100.0 || frame.at != now) return 1;
     const WorldModel world(35.0, 60.0);
-    const WorldPoseHistory history{{now, world}};
-    if (history.front().first != now) return 2;
     WallClockHistory<std::shared_ptr<const Frame>, [](const std::shared_ptr<const Frame> &profile) { return profile->at; }> history2(2);
     auto column = std::shared_ptr<const Frame>(std::move(frameOwner));
     std::weak_ptr<const Frame> old = column;

@@ -2,6 +2,13 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-22：世界指向历史移出模型层（用户定）
+
+`WorldPoseHistory` 与 `WorldPoseHistoryPtr` 移至 ChartCore 的 `ChartTypes.h`，`GimbalModel.h` 只保留位形模型及正逆解。FamilyCore 不再为绘图/仿真采样历史保留别名或测试，也不因此引入 ChartCore 反向依赖。
+
+验证：FamilyCore Release 构建通过，CTest 16/16。
+
+
 ## 云台逐轴到位容差
 
 云台收集器允许型号分别指定水平和俯仰容差，两轴都达标才累计原有停稳时间。沿用单值的型号仍对两轴使用同一容差。

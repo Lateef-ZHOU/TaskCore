@@ -3,13 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <chrono>
 #include <numbers>
 #include <span>
 #include <tuple>
 #include <utility>
-#include <vector>
-#include <memory>
 
 #include "SO3.h" // 朝向对象 + 流形工具；角量单位契约也写在那里
 
@@ -266,11 +263,6 @@ public:
         return {world.azimuth(), world.elevation()};
     }
 };
-
-// 按到料时刻排列的世界指向；采样者按前值保持解释相邻回报之间的区间。
-using WorldPoseHistory = std::vector<std::pair<std::chrono::system_clock::time_point, WorldModel>>;
-// 窗口快照一次构建，跨 QML 和采样线程只传递只读共享份额。
-using WorldPoseHistoryPtr = std::shared_ptr<const WorldPoseHistory>;
 
 static_assert(ValueObject<WorldModel>);
 static_assert(ValueObject<PanTiltModel>);
