@@ -107,7 +107,7 @@ public Q_SLOTS:
         }
         // 停稳与速度在启动时固定；启动预检构造完整云台参数集合，协程不再接受未验证的原始目标。
         Cards picked;
-        QStringList scope{QString::fromStdString(gmb->device().displayName + " · " + gmb->device().subtitle)};
+        QStringList scope{QString::fromStdString(gmb->deviceDisplayName() + " · " + gmb->deviceSubtitle())};
         for (auto *object : cards)
         {
             auto *card = std::ranges::find(cards_, object) != cards_.end() ? dynamic_cast<DAQFamily *>(object) : nullptr;
@@ -118,8 +118,7 @@ public Q_SLOTS:
             // 发令前按型号预验累积时间；朝向与会话逐束确定，再由 paramsFor 构造完整请求。
             if (!card->paramsFor(accumSec, std::nullopt, std::nullopt, {}, false)) return false;
             picked.emplace_back(*card);
-            const auto &device = card->device();
-            scope << QString::fromStdString(device.displayName + " · " + device.subtitle);
+            scope << QString::fromStdString(card->deviceDisplayName() + " · " + card->deviceSubtitle());
         }
         if (picked.empty()) { Q_EMIT logMessage("至少选一张采集卡"); return false; }
         if (settleSec < kSettleMin || settleSec > kSettleMax) {
@@ -148,8 +147,8 @@ public Q_SLOTS:
             if (!parameters) return false;
             targets.push_back(std::move(*parameters));
         }
-        std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->device()};
-        for (DAQFamily &card : picked) devices.emplace_back(card.device());
+        std::vector<std::reference_wrapper<FamilyDeviceBase>> devices{*gmb};
+        for (DAQFamily &card : picked) devices.emplace_back(card);
         auto lock = std::make_unique<DeviceLock>(displayName().toStdString());
         delivered_ = 0;
         scopeText_ = scope.join(QStringLiteral("；"));
@@ -184,7 +183,7 @@ protected:
     }
     using GmbOrders = RunAwaiter<GMBFamily>::Orders;
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
-    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, std::vector<std::reference_wrapper<DeviceBase>>,
+    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, std::vector<std::reference_wrapper<FamilyDeviceBase>>,
                           GMBFamily &, Cards, std::vector<GMBParameters> targets, int,
                           std::optional<std::filesystem::path>) = 0;
 

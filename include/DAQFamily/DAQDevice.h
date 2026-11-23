@@ -101,7 +101,7 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, const DAQParameters parameters)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<FamilyDeviceBase>>, const DAQParameters parameters)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
         if (!lock)
