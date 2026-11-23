@@ -150,12 +150,12 @@ public Q_SLOTS:
         }
         std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->device()};
         for (DAQFamily &card : picked) devices.emplace_back(card.device());
-        LockRequest request{displayName().toStdString(), std::move(devices)};
+        auto lock = std::make_unique<DeviceLock>(displayName().toStdString());
         delivered_ = 0;
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
-        coro_.reset(new DeviceCoro(run(std::move(request), *gmb, std::move(picked), std::move(targets),
+        coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), *gmb, std::move(picked), std::move(targets),
                                       accumSec, std::move(saveRoot))));
         starting_ = false;
         const bool acquired = coro_->locked();
@@ -184,7 +184,8 @@ protected:
     }
     using GmbOrders = RunAwaiter<GMBFamily>::Orders;
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
-    virtual DeviceCoro run(LockRequest, GMBFamily &, Cards, std::vector<GMBParameters> targets, int,
+    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, std::vector<std::reference_wrapper<DeviceBase>>,
+                          GMBFamily &, Cards, std::vector<GMBParameters> targets, int,
                           std::optional<std::filesystem::path>) = 0;
 
     // 本函数只重置协程持有者，不额外发通知；取消链可同步恢复协程收尾、撤单并产生日志或通知。

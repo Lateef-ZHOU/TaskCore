@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：协程直接接收锁令牌（用户定）
+
+`LockRequest` 和 `HeldLock` 已删除。`TaskBase::start` 与 `DAQDevice::startTest` 创建 `DeviceLock` 令牌并直接交给协程；`TaskBase::run`、`runTest` 及三个任务不再 `co_await HeldLock`，而是直接使用传入令牌。加锁、失败回滚和释放仍归 DeviceCore 的 `promise_type`。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序设备生命周期 8/8。
+
 ## 2026-11-23：startTest 使用标准路径（用户定）
 
 `DAQDevice::startTest` 的保存目录参数改为 `std::filesystem::path`，族层不再包含 `QUrl` 或 `QDir`。官邸的 Qt 槽继续接收 QML 的 `QUrl`，只在边界用 `QDir::filesystemPath()` 完成转换；空路径仍拒绝启动，保存路径与会话快照行为不变。

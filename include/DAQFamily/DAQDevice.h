@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "DAQFamily/DAQCollector.h"          // 通道元组与不可变请求参数
-#include "DeviceCoro.h"           // DeviceCoro / LockRequest / HeldLock / RunAwaiter（测试采集协程）
+#include "DeviceCoro.h"           // DeviceCoro / RunAwaiter（测试采集协程）
 #include "DeviceBase.h" // DeviceBase / Device<H,C>
 #include "FamilyBase.h" // FamilyBase / FamilyDevice（族接口与共同实现）
 #include "RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
@@ -92,7 +92,8 @@ public:
             return;
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
-        testCoro_.reset(new DeviceCoro(runTest(LockRequest{"设备控制", {*this}}, std::move(*parameters))));
+        auto lock = std::make_unique<DeviceLock>("设备控制");
+        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(*parameters))));
     }
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }
@@ -100,10 +101,10 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(LockRequest, const DAQParameters parameters)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, const DAQParameters parameters)
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
-        const auto lock = co_await HeldLock{};
+        if (!lock)
         if (!lock)
         {
             Q_EMIT this->logMessage("设备已被占用或未连接");
