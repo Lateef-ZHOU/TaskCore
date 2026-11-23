@@ -5,7 +5,6 @@
 #include <cmath>
 #include <numbers>
 #include <span>
-#include <tuple>
 #include <utility>
 
 #include "SO3.h" // 朝向对象 + 流形工具；角量单位契约也写在那里
@@ -66,7 +65,7 @@ inline constexpr std::array<double, 3> minusZ{0.0, 0.0, -1.0};
 // 一袋任意关节没有已知反解，不算一台完整模型。
 //
 // 私有 std::array 仅保存各轴作动值；固定轴向由模板给出，不随模型实例复制。
-// value<I>() 仅供派生模型只读访问；整体赋值使用具体模型类型。
+// values() 仅供派生模型只读访问；整体赋值使用具体模型类型。
 // 调用方不得经 GimbalModel 引用或指针对基类子对象赋值，以免破坏具体模型的轴数、轴序与固定轴配置。
 // 轴数由模板实参固定；移动按元素进行，移出后的对象仅用于析构或重新赋值，恢复前不读角度、不做正解或距离计算。
 //

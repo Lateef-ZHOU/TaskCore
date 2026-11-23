@@ -50,7 +50,7 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 
-    // 仅型号 assemble 写：未完成时可随协议换帧更新，完成后公共 feed 不再改写。
+    // 仅型号收集器写：未完成时可随协议换帧更新，完成后公共 feed 不再改写。
     // 看门狗重试以同一参数另造新斗，帧时刻从初始值重来，不继承旧尝试的观测。
     RxTime frameTime_{};
 };
