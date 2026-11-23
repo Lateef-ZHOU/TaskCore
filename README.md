@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：FamilyBase 归入 DeviceCore（用户定）
+
+`FamilyBase.h` 移至 DeviceCore，与 `DeviceCoro`、`RunAwaiter` 同属机制层。`AwaitableDevice` 结构约束已删除，`RunAwaiter` 直接要求 `FamilyLike`；FamilyCore 保留 GMB/DAQ 具体族、参数与算法，不再把族基接口伪装成无继承要求的结构能力。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序设备生命周期 8/8。
+
 ## 2026-11-23：协程直接接收锁令牌（用户定）
 
 `LockRequest` 和 `HeldLock` 已删除。`TaskBase::start` 与 `DAQDevice::startTest` 创建 `DeviceLock` 令牌并直接交给协程；`TaskBase::run`、`runTest` 及三个任务不再 `co_await HeldLock`，而是直接使用传入令牌。加锁、失败回滚和释放仍归 DeviceCore 的 `promise_type`。

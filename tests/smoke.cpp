@@ -12,8 +12,8 @@
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
 #include "DAQFamily/DAQFrames.h"
-static_assert(AwaitableDevice<GMBFamily>);
-static_assert(AwaitableDevice<DAQFamily>);
+static_assert(FamilyLike<GMBFamily>);
+static_assert(FamilyLike<DAQFamily>);
 namespace {
 // 在不构造设备或调用 begin 的情况下检查模板入口，避免错误延后到构造体或回调转换。
 class ContractCollectorBase : public Collector<int, int>
