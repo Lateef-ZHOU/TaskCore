@@ -56,12 +56,13 @@ public:
     // 世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系的数据，
     // 而且不响。
     // 空令牌 = "我不持锁"：设备未被锁占用时允许写入，即使手动定位的 run 仍在运行；有人持锁时拒绝空令牌。
+    // 失败日志经 device().handle().logMessage() 直达具体 Handle 的同名信号，保持原失败提示行为。
     [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
                                    const std::shared_ptr<const DeviceLock> &lock)
     {
         if (!device().lockMatches(lock))
         {
-            logMountingFailure();
+            device().handle().logMessage("设备正被占用，安装标定未写入");
             return false;
         }
         mounting_ = zeroPose;
@@ -120,10 +121,6 @@ public:
     virtual void mountingChanged(const WorldModel &mounting) = 0;
     virtual void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) = 0;
 
-protected:
-    // 安装标定失败时的日志出口：模板层转发到具体 Handle 的 logMessage。
-    virtual void logMountingFailure() const = 0;
-
 private:
     // 唯一安装标定；主线程读写，族基通过 mounting() 使用。
     WorldModel mounting_;
@@ -152,12 +149,6 @@ public:
     }
 
 protected:
-    // 族层的日志出口：转发到具体 Handle 的同名信号，保持失败提示行为。
-    void logMountingFailure() const override
-    {
-        Q_EMIT this->DeviceT::logMessage("设备正被占用，安装标定未写入");
-    }
-
     // 设备页停止 = 撤 run：Device 无条件发停机命令（无 run 时用型号的 stopCommands），对直发的扫描 / 旋转
     // 同样有效。不持锁：设备正被任务占用时 Device 验锁拒绝，返回 false。
     bool issueStop() { return DeviceT::stop({}); }
