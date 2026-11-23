@@ -12,7 +12,6 @@
 #include <utility>
 #include <boost/circular_buffer.hpp>
 #include <QDir>
-#include <QString>
 #include <QUrl>
 
 #include "DAQFamily/AcqSaver.h"             // 采集卡族唯一落盘入口
