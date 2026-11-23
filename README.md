@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：族基虚 device 与静态实现（用户定）
+
+`FamilyBase` 重新提供纯虚 `device()`，`FamilyDevice` 以 `final` 覆写并直接返回 `*this`，不再做运行期交叉转换。`TaskBase`、三个任务、`SimCardDevice` 和 `GMBFamily::setMounting()` 恢复经 `device()` 访问 `DeviceBase` 机制面。
+
+验证：DeviceCore CTest 6/6；FamilyCore CTest 16/16；SimCardDevice CTest 4/4；主程序 CTest 8/8；设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：安装标定上移族基（用户定）
 
 `GMBFamily` 直接持有 `WorldModel mounting_`，`mounting()` 按值返回，`setMounting()` 在族基完成验锁、写入和通知；`GMBDevice` 不再保存标定或覆写这两个接口。安装标定失败日志经族层 `logMountingFailure()` 转发到具体 Handle 的 `logMessage`，保持原失败提示行为。

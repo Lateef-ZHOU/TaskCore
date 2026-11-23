@@ -59,7 +59,7 @@ public:
     [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
                                    const std::shared_ptr<const DeviceLock> &lock)
     {
-        if (!deviceLockMatches(lock))
+        if (!device().lockMatches(lock))
         {
             logMountingFailure();
             return false;
