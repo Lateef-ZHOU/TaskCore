@@ -1,4 +1,5 @@
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <concepts>
 #include <cmath>
@@ -24,12 +25,14 @@ static_assert(sizeof(WorldModel) == 3 * sizeof(double)); // 固定轴向不占�
 static_assert(sizeof(PanTiltModel) == 2 * sizeof(double));
 struct UnrelatedModel {};
 class PrivateModel : private TestModel {};
-template<class T> concept ModelDistanceAvailable = requires(const T &a, const T &b) {
-    { T::distance(a, b) } -> std::same_as<double>;
+template<class T> concept ModelAxisDistancesAvailable = requires(const T &a, const T &b) {
+    { T::axisDistances(a, b).size() } -> std::same_as<std::size_t>;
 };
-static_assert(ModelDistanceAvailable<WorldModel> && ModelDistanceAvailable<PanTiltModel>);
-static_assert(ModelDistanceAvailable<TestModel>);
-static_assert(!ModelDistanceAvailable<UnrelatedModel> && !ModelDistanceAvailable<PrivateModel>);
+static_assert(ModelAxisDistancesAvailable<WorldModel> && ModelAxisDistancesAvailable<PanTiltModel>);
+static_assert(ModelAxisDistancesAvailable<TestModel>);
+static_assert(!ModelAxisDistancesAvailable<UnrelatedModel> && !ModelAxisDistancesAvailable<PrivateModel>);
+static_assert(std::same_as<decltype(WorldModel::axisDistances(WorldModel{}, WorldModel{})), std::array<double, 3>>);
+static_assert(std::same_as<decltype(PanTiltModel::axisDistances(PanTiltModel{}, PanTiltModel{})), std::array<double, 2>>);
 static_assert(!std::is_convertible_v<WorldModel*, std::array<double, 3>*>);
 static_assert(!std::is_convertible_v<PanTiltModel*, std::array<double, 2>*>);
 template<class T> concept PublicJointContainer = requires(T &v) { v.clear(); v[0]; v.begin(); };
@@ -199,7 +202,7 @@ int main()
         || PanTiltModel(0.0, 190.0).tilt() != 190.0
         || PanTiltModel(0.0, 270.0).tilt() != 270.0
         || PanTiltModel(0.0, 271.0).tilt() != -89.0
-        || PanTiltModel::distance(PanTiltModel(0.0, -90.0), PanTiltModel(0.0, 270.0)) != 0.0) return 36;
+        || std::ranges::max(PanTiltModel::axisDistances(PanTiltModel(0.0, -90.0), PanTiltModel(0.0, 270.0))) != 0.0) return 36;
     // 位形复制、赋值及跨零距离保持。
     WorldModel assignedWorld;
     assignedWorld = world;
@@ -207,10 +210,10 @@ int main()
     assignedPose = PanTiltModel(359.0, -20.0);
     const auto restoredWorld = WorldModel::fromOrientation(assignedWorld.toOrientation());
     const auto restoredPose = PanTiltModel::fromOrientation(assignedPose.toOrientation());
-    if (WorldModel::distance(world, assignedWorld) != 0.0
-        || WorldModel::distance(world, restoredWorld) > 1e-9
-        || PanTiltModel::distance(assignedPose, restoredPose) > 1e-9
-        || PanTiltModel::distance(assignedPose, PanTiltModel(1.0, -20.0)) != 2.0) return 38;
+    if (std::ranges::max(WorldModel::axisDistances(world, assignedWorld)) != 0.0
+        || std::ranges::max(WorldModel::axisDistances(world, restoredWorld)) > 1e-9
+        || std::ranges::max(PanTiltModel::axisDistances(assignedPose, restoredPose)) > 1e-9
+        || std::ranges::max(PanTiltModel::axisDistances(assignedPose, PanTiltModel(1.0, -20.0))) != 2.0) return 38;
     // 三轴反解归 WorldModel；普通姿态、极点及阈值两侧仍保持原代表解。
     for (const double elevation : {-90.0, -89.95, -89.85, 0.0, 89.85, 89.95, 90.0}) {
         const WorldModel input(35.0, elevation, 20.0);
@@ -224,7 +227,7 @@ int main()
             if (restored.roll() != 0.0) return 40;
             if (std::abs(elevation) == 90.0
                 && AngularDistance(restored.azimuth(), elevation > 0 ? 55.0 : 15.0) > 1e-9) return 41;
-        } else if (WorldModel::distance(input, restored) > 1e-9) return 42;
+        } else if (std::ranges::max(WorldModel::axisDistances(input, restored)) > 1e-9) return 42;
     }
     if (!modelStorageTransfer<WorldModel>() || !modelStorageTransfer<PanTiltModel>()) return 43;
     return 0;

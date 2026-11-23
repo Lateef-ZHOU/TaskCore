@@ -81,8 +81,8 @@ private:
     void onFeed(const PanTiltModel &sample, RxTime) override
     {
         last_ = sample;
-        if (AngularDistance(sample.pan(), parameters.target.pan()) > panTolerance_
-            || AngularDistance(sample.tilt(), parameters.target.tilt()) > tiltTolerance_)
+        const auto errors = PanTiltModel::axisDistances(sample, parameters.target);
+        if (errors[0] > panTolerance_ || errors[1] > tiltTolerance_)
         {
             hitInterval_.reset();
             return;

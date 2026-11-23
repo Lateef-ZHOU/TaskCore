@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：逐轴误差收回模型基类（用户定）
+
+`GimbalModel::distance` 改为 `axisDistances`，返回 `std::array<double, N>`，只计算各轴圆周角差，不在基类内合并或判定容差。`GMBCollector` 直接消费逐轴误差并分别使用 `panTolerance_`、`tiltTolerance_`；测试与主程序探针同步迁移，需要统一标量阈值时由调用方自行取 `std::ranges::max`。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序 CTest 8/8、生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：FamilyBase 归入 DeviceCore（用户定）
 
 `FamilyBase.h` 移至 DeviceCore，与 `DeviceCoro`、`RunAwaiter` 同属机制层。`AwaitableDevice` 结构约束已删除，`RunAwaiter` 直接要求 `FamilyLike`；FamilyCore 保留 GMB/DAQ 具体族、参数与算法，不再把族基接口伪装成无继承要求的结构能力。

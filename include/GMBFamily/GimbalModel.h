@@ -96,20 +96,16 @@ public:
     GimbalModel(GimbalModel &&) noexcept = default;
     GimbalModel &operator=(GimbalModel &&) noexcept = default;
 
-    // 两个位形之间的**距离**（°）：逐轴取圆周差，取最大者——量的是"每根关节离目标值多远"，不是两个朝向差多远
-    //（后者是 SO(3) 上的测地角；判到位不用它，云台的每根关节都得到位，用户定）。
+    // 两个位形之间的逐轴误差（°）：每个元素是对应关节的圆周角差，是否满足容差由调用方判断。
     //   · **圆周差**：每根关节都是一圈，0° 与 360° 是同一处，直接相减在跨零时会得出近一整圈的假距离——实机：
     //     命令 0°、停在 359.97°，差 359.97 实为 0.03。算法（用户提出）：两角差的绝对值超过半周，就取 360 − |差|。
-    //   · **取最大者**：保持"每轴都在容差内"的含义，族级收集器的容差照旧按单轴度数给。
-    // 仅接收当前轴配置的两个位形（WorldModel 与 PanTiltModel 比不了）；调用面写具体型（PanTiltModel::distance）。
-    // 参数类型直接固定轴数、轴序和轴向，距离计算不要求模型提供反解。
-    [[nodiscard]] static double distance(const GimbalModel &a, const GimbalModel &b)
+    // 仅接收当前轴配置的两个位形（WorldModel 与 PanTiltModel 比不了）；调用面写具体型（PanTiltModel::axisDistances）。
+    // 参数类型直接固定轴数、轴序和轴向，误差计算不要求模型提供反解。
+    [[nodiscard]] static std::array<double, kAxes.size()> axisDistances(const GimbalModel &a, const GimbalModel &b)
     {
-        double worst = 0.0;
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            ((worst = std::max(worst, AngularDistance(a.values_[I], b.values_[I]))), ...);
+        return [&]<std::size_t... I>(std::index_sequence<I...>) {
+            return std::array<double, kAxes.size()>{AngularDistance(a.values_[I], b.values_[I])...};
         }(std::make_index_sequence<kAxes.size()>{});
-        return worst;
     }
 
     // **本位形**的朝向（PoE 正向，通用）：R = ∏ exp(θ_i·û_i)，θ_i 取自各关节自己的当前值。
