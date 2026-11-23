@@ -1,26 +1,21 @@
 #pragma once
 #include <string>
 #include <format>
-#include <array>
 #include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
 #include <system_error>
-#include <tuple>
 #include <utility>
-#include <boost/circular_buffer.hpp>
 #include <QDir>
 #include <QUrl>
 
-#include "DAQFamily/AcqSaver.h"             // 采集卡族唯一落盘入口
 #include "DAQFamily/DAQCollector.h"          // 通道元组与不可变请求参数
 #include "DeviceCoro.h"           // DeviceCoro / LockRequest / HeldLock / RunAwaiter（测试采集协程）
 #include "DeviceBase.h" // DeviceBase / Device<H,C>
 #include "FamilyBase.h" // FamilyBase / FamilyDevice（族接口与共同实现）
 #include "RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
-#include "DAQFamily/DAQFrames.h"          // 四束反演（标准方法）
 
 // 采集卡族定义标准能力；纯 C++ 旁支，不继承 QObject（唯一 QObject 来自末端继承的 Handle）。
 // 模板层同时继承具体 Device 与本类；编排只持族引用，通过 device() 使用锁，不认识具体 Handle 或 Collector。
@@ -43,22 +38,15 @@ public:
         std::optional<std::filesystem::path> saveRoot, std::string sessionDir, bool sync) const = 0;
 };
 
-// 模板层继承具体 Device 与族基：Device 按参数造斗；本层在主线程显示、提交保存、维护四束环与反演，并提供单卡测试。
-// 型号只给通道规格并按协议整理功率谱，不写处理或落盘代码。
+// 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与通道通知。
+// 风廓线历史、反演与 profilesReady 由具体官邸实现，族层不保存四束历史。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
 class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
 {
-    // 仅推导各通道结果类型，不构造数据或擦除轴。
-    template<class... Channels>
-    static auto profileTypes(const std::tuple<Channels...> &)
-        -> std::tuple<std::shared_ptr<const TimedArray1D<typename Channels::RangeType, std::optional<LinAlg::Vec3>>>...>;
 public:
     // 元组仅复制小型只读份额；不保活 Collector 的原始收包缓冲。Qt 边界传递此共享元组。
     using Channels = std::shared_ptr<const typename CollectorT::Frame>;
     virtual void channelsReady(const Channels &channels) = 0;
-    using Profiles = decltype(profileTypes(std::declval<const typename CollectorT::Frame &>()));
-    // Qt 信号由末端实现；元组仅含原帧的只读份额，空项表示该通道未反演成功。
-    virtual void profilesReady(const Profiles &profiles) = 0;
 private:
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
@@ -152,37 +140,5 @@ private:
         return raw;
     }
 
-    // [主] 完成帧：发送只读通道结果元组、提交整帧保存，进四束环；同步位为真时逐通道反演风廓线。
-    // 四束是同一收集器类型的帧，第 I 路在每帧都是同一类型（同一规格、同一距离轴），无须运行时核对。
-    void onConsume(const std::shared_ptr<const CollectorT> &frame) override
-    {
-        constexpr auto indices = std::make_index_sequence<std::tuple_size_v<typename CollectorT::Frame>>{};
-        const auto &context = frame->parameters;
-        Q_EMIT this->channelsReady(std::make_shared<const typename CollectorT::Frame>(frame->channels()));
-        AcqSaver::saveFrame(frame, this->objectName());
-        beams_.push_back(frame);
-        if (!context.sync || !beams_.full())
-            return;
-        auto profiles = [&]<std::size_t... I>(std::index_sequence<I...>) {
-            return Profiles{invert<I>(*frame)...};
-        }(indices);
-        Q_EMIT this->profilesReady(profiles);
-        AcqSaver::saveWindProfiles(frame, std::move(profiles));
-    }
-
-    // 第 I 路仍从最近四束取同一路径向风；反演直接返回原帧份额。
-    template <std::size_t I>
-    auto invert(const CollectorT &frame) const
-    {
-        using Channel = std::tuple_element_t<I, typename CollectorT::Frame>;
-        using Range = typename Channel::RangeType;
-        std::array<WindProfile::Input<Range>, WindProfile::kBeams> inputs;
-        for (std::size_t beam = 0; beam < inputs.size(); ++beam)
-            inputs[beam] = {beams_[beam]->parameters.pose, std::get<I>(beams_[beam]->channels()).radialWind};
-        return WindProfile::Calc<Range>(inputs, frame.frameTime());
-    }
-
-    // 最近四束完成帧（主线程独写），满后新帧覆盖最旧一帧。
-    boost::circular_buffer<std::shared_ptr<const CollectorT>> beams_{WindProfile::kBeams};
     std::unique_ptr<DeviceCoro> testCoro_;
 };

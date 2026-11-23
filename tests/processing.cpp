@@ -1,4 +1,5 @@
 #include <vector>
+#include <array>
 #include <string>
 #include <atomic>
 #include <cmath>
@@ -6,6 +7,8 @@
 #include <functional>
 #include <filesystem>
 #include "DAQFamily/DAQDevice.h"
+#include "DAQFamily/AcqSaver.h"
+#include <boost/circular_buffer.hpp>
 #include "DAQFamily/DAQFrames.h"
 #include <QByteArray>
 #include <QCoreApplication>
@@ -121,6 +124,7 @@ class TestDevice final : public DAQDevice<TestHandle, TestCollector>
 {
     Q_OBJECT
 public:
+    using Profiles = std::tuple<std::shared_ptr<const WindProfileFrame<TestRange>>>;
     TestDevice() : DAQDevice("test", {}, nullptr) {}
     ~TestDevice() override { PreDestruction(); }
     // 测试型号接受 1~10 秒。
@@ -134,8 +138,24 @@ public:
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
     void channelsReady(const Channels &channels) override;
-    void profilesReady(const Profiles &profiles) override;
+    void profilesReady(const Profiles &profiles);
 private:
+    void onConsume(const std::shared_ptr<const TestCollector> &frame) override
+    {
+        Q_EMIT this->channelsReady(std::make_shared<const TestCollector::Frame>(frame->channels()));
+        AcqSaver::saveFrame(frame, this->objectName());
+        beams_.push_back(frame);
+        if (!frame->parameters.sync || !beams_.full()) return;
+        std::array<WindProfile::Input<TestRange>, WindProfile::kBeams> inputs;
+        for (std::size_t beam = 0; beam < inputs.size(); ++beam)
+            inputs[beam] = {beams_[beam]->parameters.pose, std::get<0>(beams_[beam]->channels()).radialWind};
+        Profiles profiles{WindProfile::Calc<TestRange>(inputs, frame->frameTime())};
+        Q_EMIT this->profilesReady(profiles);
+        AcqSaver::saveWindProfiles(frame, std::move(profiles));
+    }
+
+    boost::circular_buffer<std::shared_ptr<const TestCollector>> beams_{WindProfile::kBeams};
+
     void PreDestruction() noexcept final
     {
         static_assert(FinalDevice<TestDevice, decltype(&TestDevice::PreDestruction)>);

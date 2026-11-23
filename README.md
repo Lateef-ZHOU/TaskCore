@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：风廓线消费归官邸（用户定）
+
+`DAQDevice` 删除 `profileTypes`、`onConsume` 和族级四束历史，只保留单卡测试、收包入口与 `channelsReady`。各官邸显式定义自己的 `Profiles`，直接完成通道通知、保存、四束历史和风廓线反演；不再需要变参通道模板或运行时通道匹配。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序设备生命周期 8/8。
+
 ## 2026-11-22：DAQ 帧与算法合并入口（用户定）
 
 `DAQFrames.h` 统一承载 `WindProfileFrame`、径向风/CNR 计算和多波束风廓线反演，删除 `RadialWind.h` 与 `WindProfile.h`。各官邸及测试只包含该入口，算法实现、数据布局和运行行为不变。
