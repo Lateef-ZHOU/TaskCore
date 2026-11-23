@@ -105,7 +105,6 @@ private:
     {
         // 试锁已由**准备模块**（promise 的构造函数）在本行之前做完；这里只取那枚令牌——begin 要出示它。
         if (!lock)
-        if (!lock)
         {
             Q_EMIT this->logMessage("设备已被占用或未连接");
             co_return;
