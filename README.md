@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：startTest 使用标准路径（用户定）
+
+`DAQDevice::startTest` 的保存目录参数改为 `std::filesystem::path`，族层不再包含 `QUrl` 或 `QDir`。官邸的 Qt 槽继续接收 QML 的 `QUrl`，只在边界用 `QDir::filesystemPath()` 完成转换；空路径仍拒绝启动，保存路径与会话快照行为不变。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序设备生命周期 8/8。
+
 ## 2026-11-23：风廓线消费归官邸（用户定）
 
 `DAQDevice` 删除 `profileTypes`、`onConsume` 和族级四束历史，只保留单卡测试、收包入口与 `channelsReady`。各官邸显式定义自己的 `Profiles`，直接完成通道通知、保存、四束历史和风廓线反演；不再需要变参通道模板或运行时通道匹配。

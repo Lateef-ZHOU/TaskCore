@@ -8,8 +8,6 @@
 #include <span>
 #include <system_error>
 #include <utility>
-#include <QDir>
-#include <QUrl>
 
 #include "DAQFamily/DAQCollector.h"          // 通道元组与不可变请求参数
 #include "DeviceCoro.h"           // DeviceCoro / LockRequest / HeldLock / RunAwaiter（测试采集协程）
@@ -70,8 +68,8 @@ public:
     // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。
-    // 官邸交入设置与会话名快照；族层不决定文件命名格式。目录仅在启用保存时转换。
-    void startTest(const int accumSec, const bool save, const QUrl &folder, std::string sessionDir)
+    // 官邸交入设置与会话名快照；族层不决定文件命名格式。目录由官邸转换为 std::filesystem::path。
+    void startTest(const int accumSec, const bool save, std::filesystem::path folder, std::string sessionDir)
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -81,13 +79,12 @@ public:
         std::optional<std::filesystem::path> saveRoot;
         if (save)
         {
-            const auto localFolder = folder.toLocalFile();
-            if (!folder.isLocalFile() || localFolder.isEmpty())
+            if (folder.empty())
             {
                 Q_EMIT this->logMessage("选中的不是本机目录，未启动采集");
                 return;
             }
-            saveRoot = QDir(localFolder).filesystemPath();
+            saveRoot = std::move(folder);
         }
         // 没有云台：朝向为空、同步位恒假；参数不合本型号即不起协程。
         auto parameters = this->paramsFor(accumSec, std::nullopt, std::move(saveRoot), std::move(sessionDir), false);
