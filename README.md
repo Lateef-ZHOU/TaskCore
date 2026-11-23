@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：安装标定上移族基（用户定）
+
+`GMBFamily` 直接持有 `WorldModel mounting_`，`mounting()` 按值返回，`setMounting()` 在族基完成验锁、写入和通知；`GMBDevice` 不再保存标定或覆写这两个接口。安装标定失败日志经族层 `logMountingFailure()` 转发到具体 Handle 的 `logMessage`，保持原失败提示行为。
+
+验证：FamilyCore CTest 16/16；主程序 CTest 8/8、设备生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：measured 按值返回（用户定）
 
 `GMBCollector::measured()` 改为返回 `std::optional<PanTiltModel>` 值快照，删除 `const &` / `const &&` 重载，不再借用收集器内部观测槽。`TaskBase` 和 Collector 测试同步改为值语义；大数据共享仍使用现有 `shared_ptr`，不以小众引用限定接口替代。

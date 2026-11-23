@@ -56,11 +56,21 @@ public:
     // 世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系的数据，
     // 而且不响。
     // 空令牌 = "我不持锁"：设备未被锁占用时允许写入，即使手动定位的 run 仍在运行；有人持锁时拒绝空令牌。
-    [[nodiscard]] virtual bool setMounting(const WorldModel &zeroPose,
-                                          const std::shared_ptr<const DeviceLock> &lock) = 0;
+    [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
+                                   const std::shared_ptr<const DeviceLock> &lock)
+    {
+        if (!device().lockMatches(lock))
+        {
+            logMountingFailure();
+            return false;
+        }
+        mounting_ = zeroPose;
+        Q_EMIT this->mountingChanged(mounting_);
+        return true;
+    }
 
     // 借出当前安装标定；QML 创建时读取初值，后续直接接收 mountingChanged 的完整姿态。
-    [[nodiscard]] virtual const WorldModel &mounting() const noexcept = 0;
+    [[nodiscard]] WorldModel mounting() const noexcept { return mounting_; }
 
     // ── 站点标定流程的默认值（标定页未做，暂无读者——用户定留着）────────────────
     // 四个测量点：水平角指令 0 / 90 / 180 / 270，隔点抬俯仰（tilt 0 / 激励 / 0 / 激励）；每点录入手机读到的
@@ -109,6 +119,14 @@ public:
     // 通知契约：末端在 Q_SIGNALS 中覆写，由 moc 提供实现；均在主线程发出。
     virtual void mountingChanged(const WorldModel &mounting) = 0;
     virtual void anglesReady(RxTime at, double pan, double tilt, double azimuth, double elevation) = 0;
+
+protected:
+    // 安装标定失败时的日志出口：模板层转发到具体 Handle 的 logMessage。
+    virtual void logMountingFailure() const = 0;
+
+private:
+    // 唯一安装标定；主线程读写，族基通过 mounting() 使用。
+    WorldModel mounting_;
 };
 
 // 模板层经 FamilyDevice 继承具体 Device 与族基，负责标定、定位请求与收包接入；Collector 由 Device 按参数构造。
@@ -123,20 +141,6 @@ protected:
         : FamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
 
 public:
-    [[nodiscard]] const WorldModel &mounting() const noexcept final { return mounting_; }
-    [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
-                                   const std::shared_ptr<const DeviceLock> &lock) final
-    {
-        if (!this->lockMatches(lock))
-        {
-            Q_EMIT this->logMessage("设备正被占用，安装标定未写入");
-            return false;
-        }
-        mounting_ = zeroPose;
-        Q_EMIT this->mountingChanged(mounting_);
-        return true;
-    }
-
     // 设备页手动前往：模板层完成 QML 值到强类型的边界转换，末端仅提供同名 Qt 槽。参数经 paramsFor 造出后
     // 走与任务相同的运行槽（看门狗按型号时限重发），不需要结局，故完成回调为空；不持锁，设备被占用时拒收。
     // 失败由发现原因的层记录并返回 false（paramsFor / Device::start 各自记录）；true 仅表示请求已接受，当前页面不另记成功日志。
@@ -145,6 +149,13 @@ public:
     {
         const auto parameters = this->paramsFor(PanTiltModel(pan, tilt), {}, panSpeed, tiltSpeed);
         return parameters && DeviceT::start(*parameters, {}, nullptr);
+    }
+
+protected:
+    // 族层的日志出口：转发到具体 Handle 的同名信号，保持失败提示行为。
+    void logMountingFailure() const override
+    {
+        Q_EMIT this->DeviceT::logMessage("设备正被占用，安装标定未写入");
     }
 
     // 设备页停止 = 撤 run：Device 无条件发停机命令（无 run 时用型号的 stopCommands），对直发的扫描 / 旋转
@@ -178,7 +189,4 @@ private:
     //     本口是族层接口，官邸在此摆位形合乎"位形只在接口处出现"。
     // **非 const**：型号要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧），MCZT 还要记报警状态。
     [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) = 0;
-
-    // 唯一安装标定；主线程读写，族基通过 mounting() 使用。
-    WorldModel mounting_;
 };
