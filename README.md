@@ -2,6 +2,12 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-23：measured 按值返回（用户定）
+
+`GMBCollector::measured()` 改为返回 `std::optional<PanTiltModel>` 值快照，删除 `const &` / `const &&` 重载，不再借用收集器内部观测槽。`TaskBase` 和 Collector 测试同步改为值语义；大数据共享仍使用现有 `shared_ptr`，不以小众引用限定接口替代。
+
+验证：FamilyCore Release 构建通过，CTest 16/16；主程序 CTest 8/8、生命周期 8/8；simonly CTest 11/11。
+
 ## 2026-11-23：逐轴误差收回模型基类（用户定）
 
 `GimbalModel::distance` 改为 `axisDistances`，返回 `std::array<double, N>`，只计算各轴圆周角差，不在基类内合并或判定容差。`GMBCollector` 直接消费逐轴误差并分别使用 `panTolerance_`、`tiltTolerance_`；测试与主程序探针同步迁移，需要统一标量阈值时由调用方自行取 `std::ranges::max`。
