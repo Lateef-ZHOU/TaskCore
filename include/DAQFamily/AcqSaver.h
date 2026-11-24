@@ -279,10 +279,16 @@ private:
         std::shared_ptr<const std::array<double, N>> values_;
     };
 
+    template<std::derived_from<AcqJson::JsonValue> Value>
+    static std::shared_ptr<AcqJson::JsonMember> field(std::string key, Value value)
+    {
+        return std::make_shared<AcqJson::JsonMember>(std::move(key), std::make_unique<Value>(std::move(value)));
+    }
+
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        const Channels &channels)
+        Channels channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
@@ -292,23 +298,19 @@ private:
         rapidjson::OStreamWrapper stream(file.stream());
         Writer out(stream);
         try {
-            const auto metadata = JsonObject{[&](const auto &field) {
-                field("session", JsonString{context.sessionDir});
-                field("frameTime", JsonString{timeStem(at)});
-                if (context.pose) {
-                    field("azimuthDeg", Number{context.pose->azimuth()});
-                    field("elevationDeg", Number{context.pose->elevation()});
-                } else {
-                    field("azimuthDeg", JsonNull{});
-                    field("elevationDeg", JsonNull{});
-                }
-                field("sync", JsonBool{context.sync});
-                field("accumSec", Number{static_cast<double>(context.accumSec)});
-                if (card) field("card", JsonString{*card});
+            auto metadata = JsonObject<7>{{
+                field("session", JsonString{context.sessionDir}),
+                field("frameTime", JsonString{timeStem(at)}),
+                std::make_shared<JsonMember>("azimuthDeg",
+                    context.pose ? std::make_unique<Number>(context.pose->azimuth()) : nullptr),
+                std::make_shared<JsonMember>("elevationDeg",
+                    context.pose ? std::make_unique<Number>(context.pose->elevation()) : nullptr),
+                field("sync", JsonBool{context.sync}),
+                field("accumSec", Number{static_cast<double>(context.accumSec)}),
+                card ? field("card", JsonString{*card}) : nullptr
             }};
-            const JsonDocument document{JsonObject{[&](const auto &field) {
-                field("frame", metadata);
-                field("channels", channels);
+            const JsonDocument document{JsonObject<2>{{
+                field("frame", std::move(metadata)), field("channels", std::move(channels))
             }}};
             document.write(out);
         } catch (const std::system_error &error) {
@@ -319,14 +321,15 @@ private:
     }
 
     template<MappingLike Axis>
-    static void axisFields(const auto &field, const char *startKey, const char *stepKey, const char *pointsKey)
+    static std::array<std::shared_ptr<AcqJson::JsonMember>, 2> axisFields(
+        const char *startKey, const char *stepKey, const char *pointsKey)
     {
         if constexpr (Axis::uniform) {
-            field(startKey, Number{Axis::start});
-            field(stepKey, Number{Axis::step});
+            return {field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
         } else {
             const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
-            field(pointsKey, numberArray<Coordinate>(indices | std::views::transform([](std::size_t i) { return Axis::at(i); })));
+            auto points = indices | std::views::transform([](std::size_t i) { return Axis::at(i); });
+            return {field(pointsKey, numberArray<Coordinate>(std::move(points))), nullptr};
         }
     }
 
@@ -336,49 +339,50 @@ private:
         using namespace AcqJson;
         using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
         using Range = typename Spectrum::RowAxisType;
-        auto object = JsonObject{[&channel](const auto &field) {
-            field("name", JsonString{channel.name ? channel.name : ""});
-            axisFields<Range>(field, "startRange", "rangeStep", "ranges");
-            axisFields<typename Spectrum::ColumnAxisType>(field, "startFreq", "freqStep", "freqs");
-            axisFields<typename Spectrum::WindType>(field, "startWind", "windStep", "winds");
-            field("spectrum", StreamedArray{[&channel](const auto &row) {
+        const auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
+        const auto frequency = axisFields<typename Spectrum::ColumnAxisType>("startFreq", "freqStep", "freqs");
+        const auto wind = axisFields<typename Spectrum::WindType>("startWind", "windStep", "winds");
+        return std::make_shared<JsonObject<10>>(std::array{
+            field("name", JsonString{channel.name ? channel.name : ""}),
+            range[0], range[1], frequency[0], frequency[1], wind[0], wind[1],
+            field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
                 for (int gate = 0; gate < Range::count; ++gate)
-                    row(numberArray<Sample>(channel.spectrum->row(gate)));
-            }});
-            field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)});
-            field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)});
-        }};
-        return std::make_shared<decltype(object)>(std::move(object));
+                    row(numberArray<Sample>(spectrum->row(gate)));
+            }}),
+            field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
+            field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})
+        });
     }
 
     template<class Range>
     static auto profileObject(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &profile, std::string name)
     {
         using namespace AcqJson;
-        return JsonObject{[&profile, name = JsonString{std::move(name)}](const auto &field) {
-            field("name", name);
-            if constexpr (Range::uniform) {
-                field("startHeight", Number{profile.start()});
-                field("heightStep", Number{profile.step()});
-            } else {
-                const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
-                field("heights", numberArray<Coordinate>(indices | std::views::transform(
-                    [&profile](std::size_t gate) { return profile.position(gate); })));
-            }
-            const auto winds = profile.values();
+        std::shared_ptr<JsonMember> height, step;
+        if constexpr (Range::uniform) {
+            height = field("startHeight", Number{profile.start()});
+            step = field("heightStep", Number{profile.step()});
+        } else {
+            const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+            height = field("heights", numberArray<Coordinate>(indices | std::views::transform(
+                [&profile](std::size_t gate) { return profile.position(gate); })));
+        }
+        const auto winds = profile.values();
+        return JsonObject<6>{{
+            field("name", JsonString{std::move(name)}), std::move(height), std::move(step),
             field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
                 if (!wind) return std::numeric_limits<double>::quiet_NaN();
                 double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
                 if (from < 0.0) from += 360.0;
                 if (from >= 360.0) from -= 360.0;
                 return from;
-            })));
+            }))),
             field("horizontalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
                 return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
-            })));
+            }))),
             field("verticalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
                 return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
-            })));
+            })))
         }};
     }
 };

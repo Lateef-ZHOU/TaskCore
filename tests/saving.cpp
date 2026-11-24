@@ -52,8 +52,10 @@ concept HasDocumentRoot = requires(T value) { AcqJson::JsonDocument{value}; };
 static_assert(std::is_abstract_v<AcqJson::JsonValue>);
 static_assert(HasDocumentRoot<AcqJson::JsonString> && HasDocumentRoot<AcqJson::JsonNull>);
 static_assert(!HasDocumentRoot<UnrelatedWriter>);
-static_assert(!HasDocumentRoot<AcqJson::JsonMember<AcqJson::JsonString>>);
-static_assert(std::same_as<decltype(AcqJson::JsonMember<AcqJson::JsonString>::value), const AcqJson::JsonString>);
+static_assert(!HasDocumentRoot<AcqJson::JsonMember>);
+static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::unique_ptr<AcqJson::JsonValue>>);
+static_assert(!std::is_copy_constructible_v<AcqJson::JsonMember>);
+static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::unique_ptr<UnrelatedWriter>>);
 
 void checkJsonNodes()
 {
@@ -67,36 +69,35 @@ void checkJsonNodes()
     };
     check(serialize(JsonDocument{JsonInteger{9007199254740993LL}}) == "9007199254740993",
           "integer root lost precision");
-    const auto member = [] {
-        JsonString source{"original"};
-        JsonMember snapshot{"name", source};
-        source.value = "changed";
-        return snapshot;
-    }();
-    std::ostringstream saved;
-    rapidjson::OStreamWrapper stream(saved);
-    Writer out(stream);
-    out.StartObject();
-    member.write(out);
-    out.EndObject();
-    check(saved.str() == R"({"name":"original"})", "object member lost its owned string");
+    auto source = std::make_unique<JsonString>("original");
+    const auto *address = source.get();
+    auto member = std::make_shared<JsonMember>("name", std::move(source));
+    check(!source && member->value.get() == address, "member did not take ownership of the original node");
+    const std::weak_ptr<JsonMember> retained = member;
+    {
+        const JsonObject<1> second{{member}};
+        {
+            const JsonObject<3> first{{member, nullptr, std::make_shared<JsonMember>("missing", nullptr)}};
+            member.reset();
+            check(serialize(first) == R"({"name":"original","missing":null})", "absent member or null field differs");
+        }
+        check(!retained.expired() && serialize(second) == R"({"name":"original"})", "second object lost its shared member");
+    }
+    check(retained.expired(), "last object did not release its member");
     std::weak_ptr<JsonString> observed;
     {
         auto text = std::make_shared<JsonString>("draft");
         observed = text;
-        auto object = JsonObject{[](const auto &field) {
-            static_assert(!std::invocable<decltype(field), std::string, const UnrelatedWriter &>);
-            static_assert(!std::invocable<decltype(field), std::string, const JsonValue &>);
-            field(std::string("a\0b", 3), JsonArray<2>{{
-                std::make_shared<JsonInteger>(3), std::make_shared<JsonInteger>(2)}});
-            field("owned", JsonObject{[number = std::make_unique<int>(9)](const auto &item) {
-                item("n", JsonInteger{*number});
-            }});
-        }};
-        auto emptyObject = JsonObject{[](const auto &) {}};
+        auto numbers = std::make_unique<JsonArray<2>>(std::array<std::shared_ptr<JsonValue>, 2>{
+            std::make_shared<JsonInteger>(3), std::make_shared<JsonInteger>(2)});
+        auto nested = std::make_unique<JsonObject<1>>(std::array{std::make_shared<JsonMember>("n", std::make_unique<JsonInteger>(9))});
+        auto object = std::make_shared<JsonObject<2>>(std::array{
+            std::make_shared<JsonMember>(std::string("a\0b", 3), std::move(numbers)),
+            std::make_shared<JsonMember>("owned", std::move(nested))
+        });
         const JsonDocument document{JsonArray<7>{{
-            std::make_shared<decltype(object)>(std::move(object)), std::make_shared<JsonBool>(false),
-            text, std::make_shared<JsonNull>(), nullptr, std::make_shared<decltype(emptyObject)>(emptyObject),
+            std::move(object), std::make_shared<JsonBool>(false),
+            text, std::make_shared<JsonNull>(), nullptr, std::make_shared<JsonObject<0>>(),
             std::make_shared<JsonArray<0>>()
         }}};
         text->value = "wind";

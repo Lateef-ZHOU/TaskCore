@@ -7,7 +7,6 @@
 #include <ostream>
 #include <string>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 
 #include <rapidjson/ostreamwrapper.h>
@@ -75,40 +74,37 @@ private:
     std::array<std::shared_ptr<JsonValue>, N> elements_;
 };
 
-template<class Members>
-struct JsonObject : public JsonValue
-{
-    explicit JsonObject(Members enumerate) : members(std::move(enumerate)) {}
-    Members members;
-    void write(Writer &out) const override;
-};
-
-// 对象成员按值持有键名和具体节点。
-template<std::derived_from<JsonValue> Value>
-    requires (!std::is_abstract_v<Value>)
 struct JsonMember
 {
     const std::string key;
-    const Value value;
+    std::unique_ptr<JsonValue> value;
 
     void write(Writer &out) const
     {
         out.Key(key.data(), textLength(key));
-        value.write(out);
+        if (value) value->write(out);
+        else out.Null();
     }
 };
 
-template<class Members>
-void JsonObject<Members>::write(Writer &out) const
+template<std::size_t N>
+struct JsonObject : public JsonValue
 {
-    out.StartObject();
-    members([&]<class V>(std::string key, V &&value)
-        requires std::derived_from<std::remove_cvref_t<V>, JsonValue>
-              && std::constructible_from<std::remove_cvref_t<V>, V> {
-        JsonMember{std::move(key), std::forward<V>(value)}.write(out);
-    });
-    out.EndObject();
-}
+    explicit JsonObject(std::array<std::shared_ptr<JsonMember>, N> members = {})
+        : members_(std::move(members)) {}
+
+    void write(Writer &out) const override
+    {
+        out.StartObject();
+        for (const auto &member : members_) {
+            if (member) member->write(out);
+        }
+        out.EndObject();
+    }
+
+private:
+    std::array<std::shared_ptr<JsonMember>, N> members_;
+};
 
 template<std::derived_from<JsonValue> Root>
 struct JsonDocument
