@@ -35,6 +35,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -52,6 +53,8 @@ static_assert(!std::derived_from<AcqJson::JsonMember, AcqJson::JsonValue>);
 static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::unique_ptr<AcqJson::JsonValue>>);
 static_assert(!std::is_copy_constructible_v<AcqJson::JsonMember>);
 static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::unique_ptr<UnrelatedWriter>>);
+static_assert(std::derived_from<AcqJson::JsonDocument<1>, AcqJson::JsonObject<1>>);
+static_assert(!std::is_copy_constructible_v<AcqJson::JsonDocument<1>> && !std::is_move_constructible_v<AcqJson::JsonDocument<1>>);
 
 void checkJsonNodes()
 {
@@ -103,6 +106,34 @@ void checkJsonNodes()
               "heterogeneous JSON array order, nulls, nesting or shared value differs");
     }
     check(observed.expired(), "JSON array did not release its shared element");
+}
+
+void checkFileDocument(const QDir &directory)
+{
+    using namespace AcqJson;
+    struct FailingValue final : JsonValue {
+        void write(Writer &out) const override
+        {
+            out.StartArray();
+            throw std::system_error(std::make_error_code(std::errc::io_error));
+        }
+    };
+    const auto filename = std::filesystem::path(u8"测量.json");
+    const auto readTarget = [&] {
+        QFile file(directory.filesystemPath() / filename);
+        check(file.open(QIODevice::ReadOnly), "cannot read published document");
+        return file.readAll();
+    };
+    auto member = std::make_shared<JsonMember>("sample", std::make_unique<JsonInteger>(12));
+    JsonDocument<1> document{directory.filesystemPath(), filename, {member}};
+    check(document.save() && readTarget() == R"({"sample":12})", "document did not publish its root");
+    member->value = std::make_unique<FailingValue>();
+    check(!document.save(), "document accepted an interrupted root");
+    check(readTarget() == R"({"sample":12})", "failed document changed the published bytes");
+    check(directory.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot) == QStringList{QStringLiteral("测量.json")},
+          "failed document left staging entries");
+    member->value = std::make_unique<JsonInteger>(34);
+    check(document.save() && readTarget() == R"({"sample":34})", "document did not reset its writer on retry");
 }
 
 // 只等待测试自己提交的单个文件成为完整 JSON，不给生产保存器增加排空/回调接口。
@@ -258,6 +289,7 @@ int main(int argc, char **argv)
     checkJsonNodes();
     QTemporaryDir temp;
     check(temp.isValid(), "temporary directory unavailable");
+    checkFileDocument(QDir(temp.filePath(QStringLiteral("文档目录"))));
     const QDir root(QDir(temp.path()).filePath(QStringLiteral("采集根 +#%")));
     const auto saveRoot = root.filesystemPath();
     // 同一会话跨过本地午夜：目录取开始时间，两种帧时间文本取采集时间。

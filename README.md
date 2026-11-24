@@ -302,7 +302,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。采集和风廓线文件均由包含 `frame` 和 `channels` 的根 `JsonObject<2>` 直接写出，所有节点共用一个 RapidJSON Writer。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，持有由目录和文件名组成的目标路径、文件流、流适配器及 RapidJSON Writer。AcqSaver 为采集和风廓线文件组好 `frame` 和 `channels`，调用文档的 `save()`。各节点只在同步写出期间借用 Writer。每次保存独立暂存，失败后可用同一文档重试。
 
 `JsonMember` 持有字段名，用 `std::unique_ptr<JsonValue>` 独占值节点。`JsonObject<N>` 按数组顺序写出所持有的 `std::shared_ptr<JsonMember>`，同一个成员可以在多个对象中使用。空成员槽省略该字段，有键而值指针为空时写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧保留 `azimuthDeg` 和 `elevationDeg` 两个键。`JsonArray<N>` 按顺序写出 N 个共享值节点，空槽占一项并写为 `null`。
 

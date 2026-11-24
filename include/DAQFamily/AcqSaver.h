@@ -1,13 +1,9 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
-#include <iostream>
 #include <format>
 #include <system_error>
 #include <concepts>
@@ -18,7 +14,6 @@
 #include <numbers>
 #include <optional>
 #include <string>
-#include <syncstream>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -37,8 +32,7 @@ concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector
 };
 
 // ============================================================
-// AcqSaver —— 采集卡族唯一的落盘格式与路径政策。写出只由本类负责：入参是具体收集器（通道元组与上下文）
-// 和风廓线结果，官邸不参与；以后改写法只改这里。
+// AcqSaver 根据采集上下文和通道结果确定文件名、字段及数值格式，交给 JsonDocument 保存。
 //
 //   · 每帧一个 JSON：<root>/<会话>/<帧时间>.json，功率谱、径向风与 CNR 合并；
 //   · 风廓线同构：  <root>/<会话>/profile_<同步帧时间>.json。
@@ -108,74 +102,6 @@ private:
     {
         return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
     }
-
-    // 同目录暂存，成功关闭后发布；中途失败由析构清理。
-    class StagedFile
-    {
-    public:
-        explicit StagedFile(std::filesystem::path path) : path_(std::move(path)) {}
-        ~StagedFile()
-        {
-            if (staging_.empty()) return;
-            if (file_.is_open()) file_.close();
-            std::error_code ignored;
-            std::filesystem::remove(staging_ / "frame", ignored);
-            std::filesystem::remove(staging_, ignored);
-        }
-        [[nodiscard]] bool open()
-        {
-            const auto dir = path_.parent_path();
-            std::error_code ec;
-            if (!dir.empty()) std::filesystem::create_directories(dir, ec);
-            if (ec) {
-                std::osyncstream(std::cerr) << "Cannot create acquisition directory: " << utf8Path(dir)
-                    << " for file: " << utf8Path(path_) << " (" << ec.message() << ')' << std::endl;
-                return false;
-            }
-            if (std::filesystem::is_directory(path_, ec))
-                return fail("open", std::make_error_code(std::errc::is_a_directory));
-
-            // C++20 通过原子创建同卷目录独占暂存空间，并发写同一目标也各有自己的文件。
-            static std::atomic<unsigned long long> serial{0};
-            for (;;) {
-                auto candidate = dir / (".acq-save-" + std::to_string(serial.fetch_add(1, std::memory_order_relaxed)));
-                if (std::filesystem::create_directory(candidate, ec)) {
-                    staging_ = std::move(candidate);
-                    break;
-                }
-                if (ec && ec != std::errc::file_exists) return fail("open", ec);
-            }
-            file_.open(staging_ / "frame", std::ios::binary);
-            if (!file_.is_open()) return fail("open", {errno, std::generic_category()});
-            return true;
-        }
-        std::ofstream &stream() noexcept { return file_; }
-        void commit()
-        {
-            file_.close();
-            if (!file_) {
-                fail("save", std::make_error_code(std::io_errc::stream));
-                return;
-            }
-            std::error_code ec;
-            std::filesystem::rename(staging_ / "frame", path_, ec);
-            if (ec) fail("save", ec);
-        }
-        bool fail(const char *stage, const std::error_code &ec) const
-        {
-            std::osyncstream(std::cerr) << "Cannot " << stage << " acquisition file: " << utf8Path(path_)
-                << " (" << ec.message() << ')' << std::endl;
-            return false;
-        }
-    private:
-        static std::string utf8Path(const std::filesystem::path &path)
-        {
-            const auto bytes = path.generic_u8string();
-            return {bytes.begin(), bytes.end()};
-        }
-        std::filesystem::path path_, staging_;
-        std::ofstream file_;
-    };
 
     template<int Precision>
     struct Decimal : AcqJson::JsonValue
@@ -293,31 +219,21 @@ private:
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
         const auto filename = (card ? "" : "profile_") + fileStem(at) + ".json";
-        StagedFile file(*context.saveRoot / session / filename);
-        if (!file.open()) return;
-        rapidjson::OStreamWrapper stream(file.stream());
-        Writer out(stream);
-        try {
-            auto metadata = JsonObject<7>{{
-                field("session", JsonString{context.sessionDir}),
-                field("frameTime", JsonString{timeStem(at)}),
-                std::make_shared<JsonMember>("azimuthDeg",
-                    context.pose ? std::make_unique<Number>(context.pose->azimuth()) : nullptr),
-                std::make_shared<JsonMember>("elevationDeg",
-                    context.pose ? std::make_unique<Number>(context.pose->elevation()) : nullptr),
-                field("sync", JsonBool{context.sync}),
-                field("accumSec", Number{static_cast<double>(context.accumSec)}),
-                card ? field("card", JsonString{*card}) : nullptr
-            }};
-            const JsonObject<2> root{{
-                field("frame", std::move(metadata)), field("channels", std::move(channels))
-            }};
-            root.write(out);
-        } catch (const std::system_error &error) {
-            file.fail("save", error.code());
-            return;
-        }
-        file.commit();
+        auto metadata = JsonObject<7>{{
+            field("session", JsonString{context.sessionDir}),
+            field("frameTime", JsonString{timeStem(at)}),
+            std::make_shared<JsonMember>("azimuthDeg",
+                context.pose ? std::make_unique<Number>(context.pose->azimuth()) : nullptr),
+            std::make_shared<JsonMember>("elevationDeg",
+                context.pose ? std::make_unique<Number>(context.pose->elevation()) : nullptr),
+            field("sync", JsonBool{context.sync}),
+            field("accumSec", Number{static_cast<double>(context.accumSec)}),
+            card ? field("card", JsonString{*card}) : nullptr
+        }};
+        JsonDocument<2> document{*context.saveRoot / session, filename, {
+            field("frame", std::move(metadata)), field("channels", std::move(channels))
+        }};
+        (void)document.save();
     }
 
     template<MappingLike Axis>
