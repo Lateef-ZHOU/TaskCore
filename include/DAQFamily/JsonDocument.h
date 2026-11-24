@@ -16,19 +16,6 @@
 namespace AcqJson {
 using Writer = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
-struct JsonValue
-{
-    virtual ~JsonValue() = default;
-    virtual void write(Writer &out) const = 0;
-};
-
-template<std::derived_from<JsonValue> Root>
-struct JsonDocument
-{
-    Root root;
-    void write(Writer &out) const { root.write(out); }
-};
-
 inline rapidjson::SizeType textLength(const std::string &text)
 {
     if (!std::in_range<rapidjson::SizeType>(text.size()))
@@ -36,44 +23,10 @@ inline rapidjson::SizeType textLength(const std::string &text)
     return static_cast<rapidjson::SizeType>(text.size());
 }
 
-// 枚举器同步提供成员或元素，子节点都在本次调用内写完。
-template<class Members>
-struct JsonObject : public JsonValue
+struct JsonValue
 {
-    explicit JsonObject(Members enumerate) : members(std::move(enumerate)) {}
-    Members members;
-    void write(Writer &out) const override
-    {
-        out.StartObject();
-        members([&](std::string key, const JsonValue &value) {
-            JsonMember{std::move(key), value}.write(out);
-        });
-        out.EndObject();
-    }
-private:
-    struct JsonMember
-    {
-        const std::string key;
-        const JsonValue &value;
-        void write(Writer &out) const
-        {
-            out.Key(key.data(), textLength(key));
-            value.write(out);
-        }
-    };
-};
-
-template<class Elements>
-struct JsonArray : public JsonValue
-{
-    explicit JsonArray(Elements enumerate) : elements(std::move(enumerate)) {}
-    Elements elements;
-    void write(Writer &out) const override
-    {
-        out.StartArray();
-        elements([&](const JsonValue &element) { element.write(out); });
-        out.EndArray();
-    }
+    virtual ~JsonValue() = default;
+    virtual void write(Writer &out) const = 0;
 };
 
 struct JsonString : public JsonValue
@@ -119,5 +72,56 @@ struct JsonNumber : public JsonValue
         if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
         out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
     }
+};
+
+template<class Elements>
+struct JsonArray : public JsonValue
+{
+    explicit JsonArray(Elements enumerate) : elements(std::move(enumerate)) {}
+    Elements elements;
+    void write(Writer &out) const override
+    {
+        out.StartArray();
+        elements([&](const JsonValue &element) { element.write(out); });
+        out.EndArray();
+    }
+};
+
+template<class Members>
+struct JsonObject : public JsonValue
+{
+    explicit JsonObject(Members enumerate) : members(std::move(enumerate)) {}
+    Members members;
+    void write(Writer &out) const override;
+};
+
+// 对象成员自有键名，借用的值须在成员写出时仍然有效。
+struct JsonMember
+{
+    const std::string key;
+    const JsonValue &value;
+
+    void write(Writer &out) const
+    {
+        out.Key(key.data(), textLength(key));
+        value.write(out);
+    }
+};
+
+template<class Members>
+void JsonObject<Members>::write(Writer &out) const
+{
+    out.StartObject();
+    members([&](std::string key, const JsonValue &value) {
+        JsonMember{std::move(key), value}.write(out);
+    });
+    out.EndObject();
+}
+
+template<std::derived_from<JsonValue> Root>
+struct JsonDocument
+{
+    Root root;
+    void write(Writer &out) const { root.write(out); }
 };
 } // namespace AcqJson

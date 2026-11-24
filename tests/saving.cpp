@@ -52,6 +52,7 @@ concept HasDocumentRoot = requires(T value) { AcqJson::JsonDocument{value}; };
 static_assert(std::is_abstract_v<AcqJson::JsonValue>);
 static_assert(HasDocumentRoot<AcqJson::JsonString> && HasDocumentRoot<AcqJson::JsonNull>);
 static_assert(!HasDocumentRoot<UnrelatedWriter>);
+static_assert(!HasDocumentRoot<AcqJson::JsonMember>);
 
 void checkJsonNodes()
 {

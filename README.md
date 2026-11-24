@@ -302,7 +302,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、浮点数、对象、数组以及采集专用的定宽测量值都公开继承它。`JsonDocument` 按值持有具体根节点，对象成员和数组元素在写入时同步借用 `const JsonValue&`。所有节点共用一个 RapidJSON Writer，对象按字段声明顺序写键和值。采集帧的根对象包含 `frame` 和 `channels`，谱行及风廓线各层直接取自保存线程持有的只读数据。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、浮点数、对象、数组以及采集专用的定宽测量值都公开继承它。`JsonMember` 是独立的对象成员类型，自有 `const std::string key`，通过 `const JsonValue& value` 借用成员值。数组直接写元素，`JsonDocument` 按值持有具体根节点。所有节点共用一个 RapidJSON Writer，对象按字段声明顺序写键和值。采集帧的根对象包含 `frame` 和 `channels`，谱行及风廓线各层直接取自保存线程持有的只读数据。
 
 保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 向二进制 `std::ofstream` 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
 
