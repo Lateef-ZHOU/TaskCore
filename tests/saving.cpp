@@ -18,7 +18,6 @@
 #include <span>
 #include <QChar>
 #include <QCoreApplication>
-#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -194,12 +193,19 @@ int main(int argc, char **argv)
     check(temp.isValid(), "temporary directory unavailable");
     const QDir root(QDir(temp.path()).filePath(QStringLiteral("采集根 +#%")));
     const auto saveRoot = root.filesystemPath();
-    const auto at = std::chrono::system_clock::now();
+    // 同一会话跨过本地午夜：目录取开始时间，两种帧时间文本取采集时间。
+    using namespace std::chrono;
+    const auto midnight = current_zone()->to_sys(local_days{year{2026}/November/21});
+    const auto sessionTime = midnight - milliseconds{1};
+    const RxTime at = midnight + milliseconds{7} + microseconds{999};
     const auto stem = QString::fromStdString(AcqSaver::fileStem(at));
-    const QString sessionName = QStringLiteral("20261120_091011_采集 会话+%");
-    const auto session = AcqSaver::sessionDir(QDateTime(QDate(2026, 11, 20), QTime(9, 10, 11)),
-                                             "采集 会话+%");
-    check(session == sessionName.toStdString(), "UTF-8 session name differs");
+    const QString sessionName = QStringLiteral("20261120_235959_采集 会话+%");
+    const auto session = AcqSaver::sessionDir(sessionTime, "采集 会话+%");
+    check(session == sessionName.toStdString(), "session did not retain its local date and UTF-8 tag");
+    check(stem == "20261121_000000_007" && AcqSaver::timeStem(at) == "2026-11-21 00:00:00.007",
+          "frame did not retain its own local date and truncated milliseconds");
+    check(AcqSaver::fileStem(sessionTime) == "20261120_235959_999"
+          && AcqSaver::timeStem(midnight) == "2026-11-21 00:00:00.000", "midnight boundary differs");
 
     // 无朝向帧：朝向写 null，未标定通道的风速写 null，CNR 照常。
     auto collecting = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 3, std::nullopt, saveRoot, session, false));

@@ -10,7 +10,6 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include <QDateTime>
 #include <QDir>
 #include <QList>
 #include <QObject>
@@ -92,7 +91,7 @@ public:
 
     // 初次进度在急启动协程落槽前发出，装槽期间也算运行中。
     [[nodiscard]] bool running() const { return starting_ || (coro_ && !coro_->done()); }
-    [[nodiscard]] QDateTime startedAt() const { return startedAt_; }
+    [[nodiscard]] std::optional<RxTime> startedAt() const { return startedAt_; }
 
 public Q_SLOTS:
     bool start(QObject *gimbal, const QList<QObject *> &cards, QList<double> worldAzimuths,
@@ -192,7 +191,7 @@ protected:
     // 末端析构在自己的成员拆除前调用。
     // 仅在协程已挂起或结束时调用，不得从协程执行中的同步通知槽进入。
     void cancelRun() noexcept { coro_.reset(); }
-    [[nodiscard]] QDateTime beginSession() { return startedAt_ = QDateTime::currentDateTime(); }
+    [[nodiscard]] RxTime beginSession() { return startedAt_.emplace(std::chrono::system_clock::now()); }
     void completeBeam() noexcept { ++delivered_; }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBFamily> moveTo(const std::shared_ptr<DeviceLock> &lock,
@@ -205,7 +204,7 @@ protected:
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         GMBFamily &gmb, const Cards &cards, const GmbOrders &moved, const int beam, const int accumSec,
-        const std::optional<std::filesystem::path> &saveRoot, const QDateTime &sessionTime, const bool sync)
+        const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
         // moved 的结果份额在本次同步换算期间保活 Collector，measured 不另复制位形。
@@ -257,7 +256,9 @@ private:
     [[nodiscard]] QString scopeText() const { return running() ? scopeText_ : QStringLiteral("—"); }
     [[nodiscard]] QString sinceText() const
     {
-        return running() ? startedAt_.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QStringLiteral("—");
+        if (!running() || !startedAt_) return QStringLiteral("—");
+        const auto seconds = std::chrono::floor<std::chrono::seconds>(*startedAt_);
+        return QString::fromStdString(std::format("{:%F %T}", std::chrono::current_zone()->to_local(seconds)));
     }
     [[nodiscard]] int currentBeam() const { return running() ? beam_ : -1; }
 
@@ -269,7 +270,7 @@ private:
     int beam_ = -1, delivered_ = 0;
     Phase phase_ = Phase::Idle;
     QString scopeText_;
-    QDateTime startedAt_;
+    std::optional<RxTime> startedAt_;
     bool starting_ = false; // 急启动落槽期间，不是关停状态。
     std::unique_ptr<DeviceCoro> coro_; // 最先析构，覆盖基类自身状态的寿命。
 };

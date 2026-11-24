@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <system_error>
 #include <concepts>
 #include <cstddef>
@@ -20,7 +21,6 @@
 #include <type_traits>
 #include <utility>
 #include <ranges>
-#include <QDateTime>
 #include <QDebug>
 
 #include "DAQFamily/DAQCollector.h"
@@ -49,17 +49,20 @@ class AcqSaver
 public:
     // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
     // 帧级文件名由帧时刻现算。
-    [[nodiscard]] static std::string sessionDir(const QDateTime &sessionTime, const std::string &tag)
+    [[nodiscard]] static std::string sessionDir(const RxTime sessionTime, const std::string &tag)
     {
-        return sessionTime.toString("yyyyMMdd_HHmmss").toStdString() + "_" + tag;
+        const auto time = std::chrono::floor<std::chrono::seconds>(calendarTime(sessionTime));
+        return std::format("{:%Y%m%d_%H%M%S}_{}", time, tag);
     }
     [[nodiscard]] static std::string fileStem(const RxTime frameTime)
     {
-        return calendarTime(frameTime).toString("yyyyMMdd_HHmmss_zzz").toStdString();
+        const auto time = calendarTime(frameTime);
+        const auto seconds = std::chrono::floor<std::chrono::seconds>(time);
+        return std::format("{:%Y%m%d_%H%M%S}_{:03}", seconds, (time - seconds).count());
     }
     [[nodiscard]] static std::string timeStem(const RxTime frameTime)
     {
-        return calendarTime(frameTime).toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+        return std::format("{:%F %T}", calendarTime(frameTime));
     }
 
     // 完成帧以只读份额交入；线程只持上下文、帧时刻、设备标识与结果份额，不延长 Collector 寿命。
@@ -89,9 +92,9 @@ public:
     }
 
 private:
-    [[nodiscard]] static QDateTime calendarTime(const RxTime at)
+    [[nodiscard]] static std::chrono::local_time<std::chrono::milliseconds> calendarTime(const RxTime at)
     {
-        return QDateTime::fromStdTimePoint(std::chrono::time_point_cast<std::chrono::milliseconds>(at)).toLocalTime();
+        return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
     }
 
     // 逐段写入的 JSON 输出；只覆盖本格式用到的值类型。
