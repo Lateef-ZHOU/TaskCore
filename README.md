@@ -2,6 +2,10 @@
 
 设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 2026-11-24：采集结果通知归官邸（用户定）
+
+采集卡族约束收集器的族归属、进料和按参数构造。各型号自行定义通道元组及 Qt 结果信号。使用 AcqSaver 的收集器在保存入口额外提供只读的通道元组。
+
 ## 2026-11-23：安装标定失败日志改走 Device Handle 视图（用户定）
 
 `GMBFamily::setMounting()` 的失败日志改为 `device().handle().logMessage()`，删除族层 `logMountingFailure()` 纯虚口和 `GMBDevice` 的同名覆写；`DeviceBase` 的 `HandleView` 由两个 `Device` 特化提供同对象视图并转发到具体 Handle 信号。

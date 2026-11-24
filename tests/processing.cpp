@@ -124,6 +124,7 @@ class TestDevice final : public DAQDevice<TestHandle, TestCollector>
 {
     Q_OBJECT
 public:
+    using Channels = std::shared_ptr<const TestCollector::Frame>;
     using Profiles = std::tuple<std::shared_ptr<const WindProfileFrame<TestRange>>>;
     TestDevice() : DAQDevice("test", {}, nullptr) {}
     ~TestDevice() override { PreDestruction(); }
@@ -137,7 +138,7 @@ public:
     std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
-    void channelsReady(const Channels &channels) override;
+    void channelsReady(const Channels &channels);
     void profilesReady(const Profiles &profiles);
 private:
     void onConsume(const std::shared_ptr<const TestCollector> &frame) override

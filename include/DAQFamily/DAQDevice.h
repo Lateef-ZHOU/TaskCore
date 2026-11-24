@@ -9,7 +9,7 @@
 #include <system_error>
 #include <utility>
 
-#include "DAQFamily/DAQCollector.h"          // 通道元组与不可变请求参数
+#include "DAQFamily/DAQCollector.h"          // DAQCollector 与不可变请求参数
 #include "DeviceCoro.h"           // DeviceCoro / RunAwaiter（测试采集协程）
 #include "DeviceBase.h" // DeviceBase / Device<H,C>
 #include "FamilyBase.h" // FamilyBase / FamilyDevice（族接口与共同实现）
@@ -36,16 +36,11 @@ public:
         std::optional<std::filesystem::path> saveRoot, std::string sessionDir, bool sync) const = 0;
 };
 
-// 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与通道通知。
-// 风廓线历史、反演与 profilesReady 由具体官邸实现，族层不保存四束历史。
+// 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
+// 具体官邸消费完成帧，向各自的图页发布结果。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
 class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
 {
-public:
-    // 元组仅复制小型只读份额；不保活 Collector 的原始收包缓冲。Qt 边界传递此共享元组。
-    using Channels = std::shared_ptr<const typename CollectorT::Frame>;
-    virtual void channelsReady(const Channels &channels) = 0;
-private:
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
     DAQDevice(const std::string &name, const std::string &subtitle, QObject *parent)

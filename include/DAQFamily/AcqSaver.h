@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <concepts>
 #include <cmath>
 #include <memory>
 #include <limits>
@@ -24,6 +25,11 @@
 #include "DataArrays.h"
 #include "DAQFamily/DAQFrames.h"
 #include "RunBase.h" // RxTime
+
+template <typename C>
+concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector) {
+    { collector.channels() } -> std::same_as<const typename C::Frame &>;
+};
 
 // ============================================================
 // AcqSaver —— 采集卡族唯一的落盘格式与路径政策。写出只由本类负责：入参是具体收集器（通道元组与上下文）
@@ -55,7 +61,7 @@ public:
     }
 
     // 完成帧以只读份额交入；线程只持上下文、帧时刻、设备标识与结果份额，不延长 Collector 寿命。
-    template <DAQCollectorLike C>
+    template <SavableDAQCollector C>
     static void saveFrame(std::shared_ptr<const C> frame, QString card)
     {
         if (!frame || !frame->parameters.saveRoot) return;
@@ -66,7 +72,7 @@ public:
     }
 
     // 同步点的一组风廓线落盘；线程只保留上下文、同步帧时刻和结果份额，不延长 Collector 寿命。
-    template<DAQCollectorLike C, class... Ranges>
+    template <SavableDAQCollector C, class... Ranges>
     static void saveWindProfiles(std::shared_ptr<const C> frame,
         std::tuple<std::shared_ptr<const TimedArray1D<Ranges, std::optional<LinAlg::Vec3>>>...> channels)
     {

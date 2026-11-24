@@ -58,5 +58,4 @@ protected:
 // 具体类型须属于本族、沿用 feed；公开构造函数按已校验的请求参数造出完整、可写的自身（首次启动与看门狗重试共用）。
 template <typename C>
 concept DAQCollectorLike = std::derived_from<C, DAQCollector> && CollectorLike<C>
-    && std::constructible_from<C, const DAQParameters &>
-    && requires(const C c) { { c.channels() } -> std::same_as<const typename C::Frame &>; };
+    && std::constructible_from<C, const DAQParameters &>;
