@@ -4,7 +4,6 @@
 #include <charconv>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <syncstream>
 #include <format>
@@ -253,8 +252,7 @@ private:
             JsonDocument<2> document{{
                 field("frame", std::move(metadata)), field("channels", std::move(channels))
             }};
-            std::ofstream file;
-            document.save(target, file);
+            document.save(target);
             return;
         } catch (const std::filesystem::filesystem_error &error) {
             stage = "open";

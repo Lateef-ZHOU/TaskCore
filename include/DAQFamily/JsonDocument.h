@@ -120,13 +120,10 @@ public:
     JsonDocument(JsonDocument &&) = delete;
     JsonDocument &operator=(JsonDocument &&) = delete;
 
-    // 调用方提供尚未打开的文件流。本次写出结束时关闭它，文档不保留借用。
-    void save(const std::filesystem::path &path, std::ofstream &file)
+    void save(const std::filesystem::path &path)
     {
-        if (file.is_open())
-            throw std::filesystem::filesystem_error("open", path, std::make_error_code(std::errc::device_or_resource_busy));
         errno = 0;
-        file.open(path, std::ios::binary | std::ios::trunc);
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
         if (!file) {
             std::error_code ec{errno, std::generic_category()};
             std::error_code ignored;
@@ -139,7 +136,6 @@ public:
             JsonObject<N>::write(writer_.emplace(stream));
         } catch (...) {
             writer_.reset();
-            file.close();
             throw;
         }
         writer_.reset();
