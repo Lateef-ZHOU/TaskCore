@@ -7,6 +7,7 @@
 #include <thread>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -16,6 +17,7 @@
 #include <future>
 #include <sstream>
 #include <system_error>
+#include <type_traits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -44,6 +46,13 @@ void check(bool ok, const char *message)
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
 }
 
+struct UnrelatedWriter { void write(AcqJson::Writer &) const {} };
+template<class T>
+concept HasDocumentRoot = requires(T value) { AcqJson::JsonDocument{value}; };
+static_assert(std::is_abstract_v<AcqJson::JsonValue>);
+static_assert(HasDocumentRoot<AcqJson::JsonString> && HasDocumentRoot<AcqJson::JsonNull>);
+static_assert(!HasDocumentRoot<UnrelatedWriter>);
+
 void checkJsonNodes()
 {
     using namespace AcqJson;
@@ -57,19 +66,24 @@ void checkJsonNodes()
     check(serialize(JsonDocument{JsonInteger{9007199254740993LL}}) == "9007199254740993",
           "integer root lost precision");
     std::array<int, 2> samples{1, 2};
+    const JsonString text{"wind"};
+    const JsonNull missing;
+    const std::array<const JsonValue *, 2> mixed{&text, &missing};
     const JsonDocument document{JsonArray{[&](const auto &element) {
+        static_assert(!std::invocable<decltype(element), const UnrelatedWriter &>);
         element(JsonObject{[&](const auto &field) {
+            static_assert(!std::invocable<decltype(field), std::string, const UnrelatedWriter &>);
             field(std::string("a\0b", 3), JsonArray{[&](const auto &sample) {
                 for (int value : samples) sample(JsonInteger{value});
             }});
         }});
         element(JsonBool{false});
-        element(JsonNull{});
+        for (const JsonValue *value : mixed) element(*value);
         element(JsonObject{[](const auto &) {}});
         element(JsonArray{[](const auto &) {}});
     }}};
     samples[0] = 3;
-    check(serialize(document) == R"([{"a\u0000b":[3,2]},false,null,{},[]])",
+    check(serialize(document) == R"([{"a\u0000b":[3,2]},false,"wind",null,{},[]])",
           "nested nodes, escaped key or lazy array traversal differs");
 }
 

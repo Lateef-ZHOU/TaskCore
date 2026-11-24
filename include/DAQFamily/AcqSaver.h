@@ -181,10 +181,11 @@ private:
     using Coordinate = AcqJson::JsonNumber<std::numeric_limits<double>::max_digits10>;
 
     // 一个测量值占 12 字节，零和缺测在同一宽度内右对齐。
-    struct Sample
+    struct Sample : public AcqJson::JsonValue
     {
+        explicit Sample(double measurement) : value(measurement) {}
         double value;
-        void write(AcqJson::Writer &out) const
+        void write(AcqJson::Writer &out) const override
         {
             if (!std::isfinite(value)) {
                 constexpr char missing[] = "        null";
@@ -240,7 +241,7 @@ private:
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        const AcqJson::JsonValue auto &channels)
+        const AcqJson::JsonValue &channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());

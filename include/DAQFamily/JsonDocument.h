@@ -16,12 +16,13 @@
 namespace AcqJson {
 using Writer = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
-template<class T>
-concept JsonValue = requires(const T &value, Writer &out) {
-    { value.write(out) } -> std::same_as<void>;
+struct JsonValue
+{
+    virtual ~JsonValue() = default;
+    virtual void write(Writer &out) const = 0;
 };
 
-template<JsonValue Root>
+template<std::derived_from<JsonValue> Root>
 struct JsonDocument
 {
     Root root;
@@ -37,23 +38,23 @@ inline rapidjson::SizeType textLength(const std::string &text)
 
 // 枚举器同步提供成员或元素，子节点都在本次调用内写完。
 template<class Members>
-struct JsonObject
+struct JsonObject : public JsonValue
 {
+    explicit JsonObject(Members enumerate) : members(std::move(enumerate)) {}
     Members members;
-    void write(Writer &out) const
+    void write(Writer &out) const override
     {
         out.StartObject();
-        members([&]<JsonValue V>(std::string key, const V &value) {
-            JsonMember<V>{std::move(key), value}.write(out);
+        members([&](std::string key, const JsonValue &value) {
+            JsonMember{std::move(key), value}.write(out);
         });
         out.EndObject();
     }
 private:
-    template<JsonValue V>
     struct JsonMember
     {
         const std::string key;
-        const V &value;
+        const JsonValue &value;
         void write(Writer &out) const
         {
             out.Key(key.data(), textLength(key));
@@ -63,45 +64,50 @@ private:
 };
 
 template<class Elements>
-struct JsonArray
+struct JsonArray : public JsonValue
 {
+    explicit JsonArray(Elements enumerate) : elements(std::move(enumerate)) {}
     Elements elements;
-    void write(Writer &out) const
+    void write(Writer &out) const override
     {
         out.StartArray();
-        elements([&](const JsonValue auto &element) { element.write(out); });
+        elements([&](const JsonValue &element) { element.write(out); });
         out.EndArray();
     }
 };
 
-struct JsonString
+struct JsonString : public JsonValue
 {
+    explicit JsonString(std::string text = {}) : value(std::move(text)) {}
     std::string value;
-    void write(Writer &out) const { out.String(value.data(), textLength(value)); }
+    void write(Writer &out) const override { out.String(value.data(), textLength(value)); }
 };
 
-struct JsonNull
+struct JsonNull : public JsonValue
 {
-    void write(Writer &out) const { out.Null(); }
+    void write(Writer &out) const override { out.Null(); }
 };
 
-struct JsonBool
+struct JsonBool : public JsonValue
 {
+    explicit JsonBool(bool flag = false) : value(flag) {}
     bool value;
-    void write(Writer &out) const { out.Bool(value); }
+    void write(Writer &out) const override { out.Bool(value); }
 };
 
-struct JsonInteger
+struct JsonInteger : public JsonValue
 {
+    explicit JsonInteger(std::int64_t number = 0) : value(number) {}
     std::int64_t value;
-    void write(Writer &out) const { out.Int64(value); }
+    void write(Writer &out) const override { out.Int64(value); }
 };
 
 template<int Precision>
-struct JsonNumber
+struct JsonNumber : public JsonValue
 {
+    explicit JsonNumber(double number = 0.0) : value(number) {}
     double value;
-    void write(Writer &out) const
+    void write(Writer &out) const override
     {
         if (!std::isfinite(value)) {
             out.Null();
