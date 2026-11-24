@@ -9,6 +9,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -35,7 +36,6 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
-#include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -59,12 +59,21 @@ static_assert(!std::is_copy_constructible_v<AcqJson::JsonDocument<1>> && !std::i
 void checkJsonNodes()
 {
     using namespace AcqJson;
-    const auto serialize = [](const JsonValue &root) {
-        std::ostringstream text;
-        rapidjson::OStreamWrapper stream(text);
+    QTemporaryDir temp;
+    check(temp.isValid(), "temporary directory unavailable");
+    const auto serialize = [&](const JsonValue &root) {
+        ExclusiveFile file(QDir(temp.path()).filesystemPath() / "node");
+        std::array<char, 256> buffer;
+        rapidjson::FileWriteStream stream(file.get(), buffer.data(), buffer.size());
         Writer out(stream);
         root.write(out);
-        return text.str();
+        stream.Flush();
+        check(std::fseek(file.get(), 0, SEEK_SET) == 0, "cannot rewind node output");
+        std::string text;
+        while (const auto size = std::fread(buffer.data(), 1, buffer.size(), file.get()))
+            text.append(buffer.data(), size);
+        check(!std::ferror(file.get()), "cannot read node output");
+        return text;
     };
     check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
           "integer root lost precision");
@@ -106,34 +115,6 @@ void checkJsonNodes()
               "heterogeneous JSON array order, nulls, nesting or shared value differs");
     }
     check(observed.expired(), "JSON array did not release its shared element");
-}
-
-void checkFileDocument(const QDir &directory)
-{
-    using namespace AcqJson;
-    struct FailingValue final : JsonValue {
-        void write(Writer &out) const override
-        {
-            out.StartArray();
-            throw std::system_error(std::make_error_code(std::errc::io_error));
-        }
-    };
-    const auto filename = std::filesystem::path(u8"测量.json");
-    const auto readTarget = [&] {
-        QFile file(directory.filesystemPath() / filename);
-        check(file.open(QIODevice::ReadOnly), "cannot read published document");
-        return file.readAll();
-    };
-    auto member = std::make_shared<JsonMember>("sample", std::make_unique<JsonInteger>(12));
-    JsonDocument<1> document{directory.filesystemPath(), filename, {member}};
-    check(document.save() && readTarget() == R"({"sample":12})", "document did not publish its root");
-    member->value = std::make_unique<FailingValue>();
-    check(!document.save(), "document accepted an interrupted root");
-    check(readTarget() == R"({"sample":12})", "failed document changed the published bytes");
-    check(directory.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot) == QStringList{QStringLiteral("测量.json")},
-          "failed document left staging entries");
-    member->value = std::make_unique<JsonInteger>(34);
-    check(document.save() && readTarget() == R"({"sample":34})", "document did not reset its writer on retry");
 }
 
 // 只等待测试自己提交的单个文件成为完整 JSON，不给生产保存器增加排空/回调接口。
@@ -289,7 +270,6 @@ int main(int argc, char **argv)
     checkJsonNodes();
     QTemporaryDir temp;
     check(temp.isValid(), "temporary directory unavailable");
-    checkFileDocument(QDir(temp.filePath(QStringLiteral("文档目录"))));
     const QDir root(QDir(temp.path()).filePath(QStringLiteral("采集根 +#%")));
     const auto saveRoot = root.filesystemPath();
     // 同一会话跨过本地午夜：目录取开始时间，两种帧时间文本取采集时间。
@@ -517,6 +497,36 @@ int main(int argc, char **argv)
     check(fileFailure == "Cannot open acquisition file: " + occupiedPath.toStdString() + " ("
           + std::make_error_code(std::errc::is_a_directory).message() + ")\n",
           "file failure lacks stage, path or concrete error");
+#ifdef _WIN32
+    // 已发布文件仍由读写者独占时，验证生产保存路径报告发布失败并撤除这次暂存。
+    const auto busyDir = saveRoot / "busy";
+    std::filesystem::create_directory(busyDir);
+    const auto busyPath = busyDir / (stem.toStdString() + ".json");
+    auto busyFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "busy", false));
+    check(busyFrame->feed(payload, at), "busy frame did not complete");
+    {
+        ExclusiveFile holder(busyPath);
+        check(std::fputs("{}", holder.get()) >= 0 && std::fflush(holder.get()) == 0, "cannot prepare previous file");
+        const auto message = captureSaveError([&] {
+            AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(busyFrame), "Card");
+        });
+        const auto bytes = busyPath.generic_u8string();
+        check(message.starts_with("Cannot save acquisition file: " + std::string(bytes.begin(), bytes.end()) + " ("),
+              "busy target did not report publication failure");
+    }
+    QFile busyFile(busyPath);
+    check(busyFile.open(QIODevice::ReadOnly) && busyFile.readAll() == "{}", "failed publication lost previous JSON");
+    busyFile.close();
+    for (const auto &entry : std::filesystem::directory_iterator(busyDir))
+        check(entry.path() == busyPath, "failed publication left temporary files");
+    AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(busyFrame)), "Card");
+    // 先等原先的空对象被替换，再验证重试发布的帧。
+    QElapsedTimer wait;
+    wait.start();
+    while (QFileInfo(busyPath).size() <= 2 && wait.elapsed() < 5000) QThread::msleep(5);
+    check(readCompleted(busyFile.fileName()).value("frame").toObject().value("card").toString() == "Card",
+          "unlocked acquisition was not published on retry");
+#endif
     std::cout << "saving checks passed: " << checks << '\n';
     return 0;
 }

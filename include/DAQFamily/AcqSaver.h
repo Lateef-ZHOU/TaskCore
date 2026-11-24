@@ -1,9 +1,12 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
+#include <iostream>
+#include <syncstream>
 #include <format>
 #include <system_error>
 #include <concepts>
@@ -211,6 +214,38 @@ private:
         return std::make_shared<AcqJson::JsonMember>(std::move(key), std::make_unique<Value>(std::move(value)));
     }
 
+    // 每次保存独占同卷暂存目录。文件句柄先析构，再清理尚未发布的文件和目录。
+    class StagingDirectory
+    {
+    public:
+        explicit StagingDirectory(const std::filesystem::path &parent)
+        {
+            static std::atomic<unsigned long long> serial{0};
+            for (;;) {
+                path = parent / (".acq-save-" + std::to_string(serial.fetch_add(1, std::memory_order_relaxed)));
+                std::error_code ec;
+                if (std::filesystem::create_directory(path, ec)) return;
+                if (ec && ec != std::errc::file_exists)
+                    throw std::filesystem::filesystem_error("create staging directory", path, ec);
+            }
+        }
+        StagingDirectory(const StagingDirectory &) = delete;
+        StagingDirectory &operator=(const StagingDirectory &) = delete;
+        ~StagingDirectory()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(path / "frame", ignored);
+            std::filesystem::remove(path, ignored);
+        }
+        std::filesystem::path path;
+    };
+
+    static std::string utf8Path(const std::filesystem::path &path)
+    {
+        const auto text = path.generic_u8string();
+        return {text.begin(), text.end()};
+    }
+
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
@@ -230,10 +265,35 @@ private:
             field("accumSec", Number{static_cast<double>(context.accumSec)}),
             card ? field("card", JsonString{*card}) : nullptr
         }};
-        JsonDocument<2> document{*context.saveRoot / session, filename, {
-            field("frame", std::move(metadata)), field("channels", std::move(channels))
-        }};
-        (void)document.save();
+        const auto directory = *context.saveRoot / session;
+        const auto target = directory / filename;
+        std::error_code ec;
+        if (!directory.empty()) std::filesystem::create_directories(directory, ec);
+        if (ec) {
+            std::osyncstream(std::cerr) << "Cannot create acquisition directory: " << utf8Path(directory)
+                << " for file: " << utf8Path(target) << " (" << ec.message() << ')' << std::endl;
+            return;
+        }
+        const char *stage = "open";
+        try {
+            if (std::filesystem::is_directory(target, ec))
+                throw std::filesystem::filesystem_error("open", target, std::make_error_code(std::errc::is_a_directory));
+            StagingDirectory staging(directory);
+            JsonDocument<2> document{staging.path, "frame", {
+                field("frame", std::move(metadata)), field("channels", std::move(channels))
+            }};
+            auto file = document.save();
+            stage = "save";
+            file.renameTo(target);
+            return;
+        } catch (const std::filesystem::filesystem_error &error) {
+            ec = error.code();
+        } catch (const std::system_error &error) {
+            stage = "save";
+            ec = error.code();
+        }
+        std::osyncstream(std::cerr) << "Cannot " << stage << " acquisition file: " << utf8Path(target)
+            << " (" << ec.message() << ')' << std::endl;
     }
 
     template<MappingLike Axis>

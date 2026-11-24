@@ -302,13 +302,13 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，持有由目录和文件名组成的目标路径、文件流、流适配器及 RapidJSON Writer。AcqSaver 为采集和风廓线文件组好 `frame` 和 `channels`，调用文档的 `save()`。各节点只在同步写出期间借用 Writer。每次保存独立暂存，失败后可用同一文档重试。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，持有构造时指定的文件路径和 RapidJSON Writer。`save()` 在该路径读写打开文件，取得独占后截断，写出根对象并刷新缓冲，成功时交出仍打开的 `ExclusiveFile`。失败通过异常报告，调用方负责处置该路径上的部分文件。各节点仅在同步写出期间借用 Writer。
 
 `JsonMember` 持有字段名，用 `std::unique_ptr<JsonValue>` 独占值节点。`JsonObject<N>` 按数组顺序写出所持有的 `std::shared_ptr<JsonMember>`，同一个成员可以在多个对象中使用。空成员槽省略该字段，有键而值指针为空时写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧保留 `azimuthDeg` 和 `elevationDeg` 两个键。`JsonArray<N>` 按顺序写出 N 个共享值节点，空槽占一项并写为 `null`。
 
 采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
-保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 向二进制 `std::ofstream` 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
+保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 通过 `FileWriteStream` 向二进制文件 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
 
 ```json
 [ 500000E-005,-500000E-006,           0,        null]
@@ -316,7 +316,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀轴的逐点坐标保留 17 位有效数字。
 
-后台在目标目录内独占暂存位置，流成功关闭后再用 `std::filesystem::rename` 发布完整文件。进程在发布前退出可能遗留暂存目录。建目录、打开或保存文件失败时，后台线程通过 `std::osyncstream(std::cerr)` 向标准错误写一整行，包含操作、目标路径和具体原因。
+`AcqSaver` 在最终目录内为每次写入分配独立的暂存目录，将临时文件路径交给文档，再通过返回的句柄把文件发布到正式名称。写出或发布失败时，原正式文件保留，保存线程清理本次暂存。Windows 以零共享模式打开，用 `SetFileInformationByHandle` 对同一个句柄改名。Linux 使用 `flock` 协作锁，其他程序须遵守同一锁约定；在本次暂存目录中核对路径与打开文件的设备号和 inode 后，持锁执行 `rename`。进程在发布前退出可能遗留暂存目录。建目录、打开或保存文件失败时，后台线程通过 `std::osyncstream(std::cerr)` 向标准错误写一整行，包含操作、目标路径和具体原因。
 
 `saveFrame` 只接收 `std::shared_ptr<const C>`，C 满足 DAQCollectorLike；完成帧从消费链到保存线程始终使用只读份额，不再兼容可写份额的模板推导或在入口转换类型。DAQDevice 直接提交帧与风廓线，由 AcqSaver 的两个入口统一检查 saveRoot；为空时返回，不启动写盘线程。保存格式、独立线程及退出不排空策略不变。
 
