@@ -38,17 +38,35 @@ void run(const fs::path &directory)
     const auto target = directory / name;
     { std::ofstream(target, std::ios::binary) << "previous longer contents"; }
     auto member = std::make_shared<JsonMember>("sample", std::make_unique<FailingValue>());
-    JsonDocument<1> document{directory, name, {member}};
-    try {
-        document.save();
-        throw std::runtime_error("interrupted document reported success");
-    } catch (const std::system_error &error) {
-        check(error.code() == std::errc::io_error, "lost the write error");
+    JsonDocument<1> document{{member}};
+    {
+        std::ofstream file;
+        try {
+            document.save(target, file);
+            throw std::runtime_error("interrupted document reported success");
+        } catch (const std::system_error &error) {
+            check(error.code() == std::errc::io_error, "lost the write error");
+        }
+        check(!file.is_open(), "interrupted save kept the caller's stream open");
+        check(readFile(target) == R"({"sample":[17)", "interrupted save did not leave its prefix in the final file");
+        member->value = std::make_unique<JsonInteger>(34);
+        document.save(target, file);
+        check(!file.is_open() && readFile(target) == R"({"sample":34})", "retry did not close and write the file");
     }
-    check(readFile(target) == R"({"sample":[17)", "interrupted save did not leave its prefix in the final file");
-    member->value = std::make_unique<JsonInteger>(34);
-    document.save();
-    check(readFile(target) == R"({"sample":34})", "retry did not write a complete document");
+    const auto other = directory / "other.json";
+    member->value = std::make_unique<JsonInteger>(56);
+    std::ofstream second(target, std::ios::binary | std::ios::app);
+    try {
+        document.save(other, second);
+        throw std::runtime_error("accepted an already-open stream");
+    } catch (const fs::filesystem_error &error) {
+        check(error.code() == std::errc::device_or_resource_busy && second.good() && second.is_open() && !fs::exists(other),
+              "rejected save disturbed the existing stream or opened the new target");
+    }
+    second.close();
+    document.save(other, second);
+    check(!second.is_open() && readFile(other) == R"({"sample":56})" && readFile(target) == R"({"sample":34})",
+          "later save did not use the new path and stream");
 }
 }
 

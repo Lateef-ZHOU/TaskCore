@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -112,43 +113,43 @@ template<std::size_t N>
 class JsonDocument final : public JsonObject<N>
 {
 public:
-    JsonDocument(const std::filesystem::path &directory, const std::filesystem::path &filename,
-                 std::array<std::shared_ptr<JsonMember>, N> members)
-        : JsonObject<N>(std::move(members)), path_(directory / filename), stream_(file_), writer_(stream_) {}
+    using JsonObject<N>::JsonObject;
 
     JsonDocument(const JsonDocument &) = delete;
     JsonDocument &operator=(const JsonDocument &) = delete;
     JsonDocument(JsonDocument &&) = delete;
     JsonDocument &operator=(JsonDocument &&) = delete;
 
-    void save()
+    // 调用方提供尚未打开的文件流。本次写出结束时关闭它，文档不保留借用。
+    void save(const std::filesystem::path &path, std::ofstream &file)
     {
+        if (file.is_open())
+            throw std::filesystem::filesystem_error("open", path, std::make_error_code(std::errc::device_or_resource_busy));
         errno = 0;
-        file_.open(path_, std::ios::binary | std::ios::trunc);
-        if (!file_) {
+        file.open(path, std::ios::binary | std::ios::trunc);
+        if (!file) {
             std::error_code ec{errno, std::generic_category()};
             std::error_code ignored;
-            if (std::filesystem::is_directory(path_, ignored)) ec = std::make_error_code(std::errc::is_a_directory);
+            if (std::filesystem::is_directory(path, ignored)) ec = std::make_error_code(std::errc::is_a_directory);
             else if (!ec) ec = std::make_error_code(std::io_errc::stream);
-            throw std::filesystem::filesystem_error("open", path_, ec);
+            throw std::filesystem::filesystem_error("open", path, ec);
         }
-        writer_.Reset(stream_);
+        rapidjson::OStreamWrapper stream(file);
         try {
-            JsonObject<N>::write(writer_);
+            JsonObject<N>::write(writer_.emplace(stream));
         } catch (...) {
-            file_.close();
+            writer_.reset();
+            file.close();
             throw;
         }
-        file_.close();
-        if (!file_) throw std::ios_base::failure("write");
+        writer_.reset();
+        file.close();
+        if (!file) throw std::ios_base::failure("write");
     }
 
 private:
     using JsonObject<N>::write;
-    const std::filesystem::path path_;
-    std::ofstream file_;
-    rapidjson::OStreamWrapper stream_;
-    Writer writer_;
+    std::optional<Writer> writer_;
 };
 
 } // namespace AcqJson
