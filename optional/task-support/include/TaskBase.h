@@ -217,7 +217,7 @@ protected:
         for (DAQFamily &card : cards)
         {
             auto parameters = card.paramsFor(accumSec, world, saveRoot,
-                AcqSaver::sessionDir(sessionTime, dynamic_cast<const QObject &>(card).objectName()), sync);
+                AcqSaver::sessionDir(sessionTime, dynamic_cast<const QObject &>(card).objectName().toStdString()), sync);
             if (!parameters)
                 return RunAwaiter<DAQFamily>{lock, {}};
             orders.push_back({card, std::move(*parameters)});

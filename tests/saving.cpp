@@ -22,13 +22,12 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QSaveFile>
-#include <QString>
 #include <QString>
 #include <QTemporaryDir>
 #include <QThread>
@@ -57,9 +56,10 @@ QJsonObject readCompleted(const QString &path)
     elapsed.start();
     while (elapsed.elapsed() < 5000) {
         QFile file(path);
-        if (file.open(QIODevice::ReadOnly)) {
+        if (QFileInfo(path).size() > 0 && file.open(QIODevice::ReadOnly)) {
             const auto document = QJsonDocument::fromJson(file.readAll());
-            if (document.isObject()) return document.object();
+            check(document.isObject(), "published acquisition file contains incomplete JSON");
+            return document.object();
         }
         QThread::msleep(5);
     }
@@ -170,14 +170,14 @@ private:
     {
         frameTime_ = at;
         auto values = std::make_unique<SingleBinSpectrum>();
-        (*values)[0] = 3; (*values)[1] = 4;
+        (*values)[0] = 123456.5; (*values)[1] = 4;
         return Frame{makeSavedChannel(std::move(values), "A")};
     }
 };
 
 template<class T>
 concept SaveFrameAccepted = requires(std::shared_ptr<T> frame) {
-    AcqSaver::saveFrame(std::move(frame), QString{});
+    AcqSaver::saveFrame(std::move(frame), std::string{});
 };
 static_assert(SaveFrameAccepted<const SavedFrame>);
 static_assert(!SaveFrameAccepted<SavedFrame>);
@@ -195,20 +195,21 @@ int main(int argc, char **argv)
     const QDir root(QDir(temp.path()).filePath(QStringLiteral("采集根 +#%")));
     const auto saveRoot = root.filesystemPath();
     const auto at = std::chrono::system_clock::now();
+    const auto stem = QString::fromStdString(AcqSaver::fileStem(at));
     const QString sessionName = QStringLiteral("20261120_091011_采集 会话+%");
     const auto session = AcqSaver::sessionDir(QDateTime(QDate(2026, 11, 20), QTime(9, 10, 11)),
-                                             QStringLiteral("采集 会话+%"));
+                                             "采集 会话+%");
     check(session == sessionName.toStdString(), "UTF-8 session name differs");
 
     // 无朝向帧：朝向写 null，未标定通道的风速写 null，CNR 照常。
     auto collecting = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 3, std::nullopt, saveRoot, session, false));
     check(collecting->feed(payload, at), "frame did not complete");
     const std::shared_ptr<const SavedFrame> frame = std::move(collecting);
-    AcqSaver::saveFrame(frame, QStringLiteral("Card"));
-    const auto framePath = root.filePath(sessionName + "/" + AcqSaver::fileStem(at) + ".json");
+    AcqSaver::saveFrame(frame, "Card");
+    const auto framePath = root.filePath(sessionName + "/" + stem + ".json");
     const auto saved = readCompleted(framePath);
     const auto info = saved.value("frame").toObject();
-    check(info.value("session").toString() == sessionName && info.value("frameTime").toString() == AcqSaver::timeStem(at)
+    check(info.value("session").toString() == sessionName && info.value("frameTime").toString().toStdString() == AcqSaver::timeStem(at)
           && info.value("azimuthDeg").isNull() && info.value("elevationDeg").isNull()
           && !info.value("sync").toBool() && info.value("accumSec").toInt() == 3 && info.value("card").toString() == "Card",
           "frame information differs");
@@ -237,7 +238,7 @@ int main(int argc, char **argv)
     AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(mixedSource)),
         std::tuple{std::shared_ptr<const WindProfileFrame<SavedBRange>>{},
                    std::shared_ptr<const WindProfileFrame<SavedBRange>>(std::move(mixedResult))});
-    const auto mixed = readCompleted(root.filePath("mixed-profile/profile_" + AcqSaver::fileStem(at) + ".json"))
+    const auto mixed = readCompleted(root.filePath("mixed-profile/profile_" + stem + ".json"))
         .value("channels").toArray()[0].toObject();
     const auto mixedHeights = mixed.value("heights").toArray();
     check(!mixed.contains("heightStep") && mixedHeights.size() == 2 && mixedHeights[0].toDouble(-1) == 0
@@ -249,10 +250,16 @@ int main(int argc, char **argv)
     // 频点不足仍保存原谱；旧格式中无法拟合的两个产物保持空数组。
     auto single = std::make_shared<SingleBinFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "single", false));
     check(single->feed(payload, at), "single-bin frame did not complete");
+    const auto singlePath = root.filePath("single/" + stem + ".json");
+    check(root.mkpath("single"), "cannot prepare existing target");
+    QFile previous(singlePath);
+    check(previous.open(QIODevice::WriteOnly), "cannot seed existing target");
+    previous.close();
     AcqSaver::saveFrame(std::shared_ptr<const SingleBinFrame>(std::move(single)), "Card");
-    const auto singleSaved = readCompleted(root.filePath("single/" + AcqSaver::fileStem(at) + ".json"))
+    const auto singleSaved = readCompleted(singlePath)
         .value("channels").toArray()[0].toObject();
-    check(singleSaved.value("spectrum").toArray()[1].toArray()[0].toDouble() == 4
+    check(singleSaved.value("spectrum").toArray()[0].toArray()[0].toDouble() == 123456
+        && singleSaved.value("spectrum").toArray()[1].toArray()[0].toDouble() == 4
         && singleSaved.value("radialWind").isArray() && singleSaved.value("radialWind").toArray().isEmpty()
         && singleSaved.value("cnr").isArray() && singleSaved.value("cnr").toArray().isEmpty(), "single-bin save format differs");
 
@@ -264,7 +271,7 @@ int main(int argc, char **argv)
     const std::shared_ptr<const WindProfileFrame<ProfileRange>> frozen = std::move(filling);
     const auto unit = frozen;
     AcqSaver::saveWindProfiles(frame, std::tuple{std::shared_ptr<const WindProfileFrame<ProfileRange>>{}, unit});
-    const auto profile = readCompleted(root.filePath(sessionName + "/profile_" + AcqSaver::fileStem(at) + ".json"));
+    const auto profile = readCompleted(root.filePath(sessionName + "/profile_" + stem + ".json"));
     const auto first = profile.value("channels").toArray()[0].toObject();
     check(profile.value("frame").toObject().value("session").toString() == sessionName
           && first.value("name").toString() == "B" && first.value("startHeight").toDouble() == 10
@@ -300,16 +307,16 @@ int main(int argc, char **argv)
     std::shared_ptr<const WindProfileFrame<ProfileRange>> onlyResult = std::move(result);
     AcqSaver::saveWindProfiles(std::move(sourceFrame), std::tuple{decltype(onlyResult){}, std::move(onlyResult)});
     check(sourceWeak.expired() && destroyedHere.load(), "profile saver retained Collector or destroyed it off-thread");
-    const auto independent = readCompleted(root.filePath("released/profile_" + AcqSaver::fileStem(at) + ".json"));
+    const auto independent = readCompleted(root.filePath("released/profile_" + stem + ".json"));
     const auto independentInfo = independent.value("frame").toObject();
     check(independentInfo.size() == 6 && independentInfo.value("session").toString() == "released"
-          && independentInfo.value("frameTime").toString() == AcqSaver::timeStem(at)
+          && independentInfo.value("frameTime").toString().toStdString() == AcqSaver::timeStem(at)
           && independentInfo.value("azimuthDeg").toDouble() == 12
           && independentInfo.value("elevationDeg").toDouble() == 30
           && independentInfo.value("sync").toBool() && independentInfo.value("accumSec").toInt() == 7,
           "profile saver lost acquisition context or used result time instead of synchronization time");
     check(independent.value("channels") == profile.value("channels"), "direct profile traversal changed saved values");
-    QFile exact(root.filePath("released/profile_" + AcqSaver::fileStem(at) + ".json"));
+    QFile exact(root.filePath("released/profile_" + stem + ".json"));
     check(exact.open(QIODevice::ReadOnly), "cannot read exact saved profile");
     check(exact.readAll().endsWith("\"horizontalDirectionDeg\":[90,0,null,180],\"horizontalSpeed\":[5,3,null,0],\"verticalSpeed\":[0.5,0,null,0]}]}"),
           "profile JSON field order, numeric format or missing/calm values changed");
@@ -325,16 +332,16 @@ int main(int argc, char **argv)
     check(savingSource->feed(payload, at), "independent save frame did not complete");
     std::shared_ptr<const SavedFrame> savingFrame = std::move(savingSource);
     const std::weak_ptr<const SavedFrame> savingWeak = savingFrame;
-    AcqSaver::saveFrame(std::move(savingFrame), QStringLiteral("Card"));
+    AcqSaver::saveFrame(std::move(savingFrame), "Card");
     check(savingWeak.expired() && frameDestroyedHere.load(), "frame saver retained Collector or destroyed it off-thread");
-    const auto savedIndependent = readCompleted(root.filePath("released-frame/" + AcqSaver::fileStem(at) + ".json"));
+    const auto savedIndependent = readCompleted(root.filePath("released-frame/" + stem + ".json"));
     auto expectedInfo = info;
     expectedInfo.insert("session", "released-frame");
     check(savedIndependent.value("frame").toObject() == expectedInfo
           && savedIndependent.value("channels") == saved.value("channels"),
           "frame saver lost context, channel order or original result values");
     QFile originalFile(framePath);
-    QFile independentFile(root.filePath("released-frame/" + AcqSaver::fileStem(at) + ".json"));
+    QFile independentFile(root.filePath("released-frame/" + stem + ".json"));
     check(originalFile.open(QIODevice::ReadOnly) && independentFile.open(QIODevice::ReadOnly), "cannot compare saved frame bytes");
     const auto sessionField = "\"session\":\"" + sessionName.toStdString() + '"';
     auto originalBytes = originalFile.readAll().toStdString();
@@ -346,15 +353,15 @@ int main(int argc, char **argv)
 
     // 不落盘：saveRoot 为空时入口直接返回。
     AcqSaver::saveFrame(std::make_shared<const SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, std::nullopt, {}, false)),
-                        QStringLiteral("Card"));
+                        "Card");
 
     // 字符串字段往返保留全部 JSON 控制字符、引号、反斜杠和 UTF-8；不改变普通帧格式。
     QString cardName = QString::fromUtf8("采集卡 \"A\" \\");
     for (ushort code = 0; code < 0x20; ++code) cardName.append(QChar(code));
     auto escapedFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "escaped", false));
     check(escapedFrame->feed(payload, at), "escape frame did not complete");
-    AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(escapedFrame)), cardName);
-    const QString escapedPath = root.filePath("escaped/" + AcqSaver::fileStem(at) + ".json");
+    AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(escapedFrame)), cardName.toStdString());
+    const QString escapedPath = root.filePath("escaped/" + stem + ".json");
     check(readCompleted(escapedPath).value("frame").toObject().value("card").toString() == cardName,
           "JSON string controls, quotes, backslashes or UTF-8 did not round-trip");
     QFile escapedFile(escapedPath);
@@ -374,19 +381,16 @@ int main(int argc, char **argv)
     const auto directoryFailure = waitDiagnostic(0);
     check(directoryFailure.contains("Cannot create acquisition directory:")
           && directoryFailure.contains(root.filePath("obstacle/session"))
-          && directoryFailure.contains(AcqSaver::fileStem(at) + ".json"), "directory failure lacks stage or full path");
+          && directoryFailure.contains(stem + ".json"), "directory failure lacks stage or full path");
 
-    const auto occupiedPath = root.filePath("occupied/profile_" + AcqSaver::fileStem(at) + ".json");
+    const auto occupiedPath = root.filePath("occupied/profile_" + stem + ".json");
     check(QDir().mkpath(occupiedPath), "cannot create filename obstacle");
     auto occupiedFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "occupied", true));
     check(occupiedFrame->feed(payload, at), "occupied frame did not complete");
-    // 从同一 QSaveFile 路径取得平台自己的错误文案，不硬编码英文或本地化系统信息。
-    QSaveFile expectedFailure(occupiedPath);
-    check(!expectedFailure.open(QIODevice::WriteOnly), "directory unexpectedly opened as output file");
     AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{unit});
     const auto fileFailure = waitDiagnostic(1);
     check(fileFailure.contains("Cannot open acquisition file:") && fileFailure.contains(occupiedPath)
-          && fileFailure.contains(expectedFailure.errorString()), "file failure lacks path or concrete error");
+          && fileFailure.contains(QString::fromStdString(std::make_error_code(std::errc::is_a_directory).message())), "file failure lacks path or concrete error");
     qInstallMessageHandler(previousHandler);
     std::cout << "saving checks passed: " << checks << '\n';
     return 0;

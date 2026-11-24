@@ -144,7 +144,7 @@ private:
     void onConsume(const std::shared_ptr<const TestCollector> &frame) override
     {
         Q_EMIT this->channelsReady(std::make_shared<const TestCollector::Frame>(frame->channels()));
-        AcqSaver::saveFrame(frame, this->objectName());
+        AcqSaver::saveFrame(frame, this->objectName().toStdString());
         beams_.push_back(frame);
         if (!frame->parameters.sync || !beams_.full()) return;
         std::array<WindProfile::Input<TestRange>, WindProfile::kBeams> inputs;
