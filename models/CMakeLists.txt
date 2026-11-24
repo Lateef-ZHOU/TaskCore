@@ -4,7 +4,7 @@ project(LidarFamilyModels LANGUAGES CXX)
 # 比较实际构建输入而非 Git HEAD：源码包无 Git，本地同一提交也可能有修改。
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/.." family_source)
 file(GLOB_RECURSE family_inputs CONFIGURE_DEPENDS RELATIVE "${family_source}"
-    "${family_source}/include/*.h" "${family_source}/src/*.cpp" "${family_source}/optional/*.h"
+    "${family_source}/include/*.h" "${family_source}/optional/*.h"
     "${family_source}/optional/*.cpp" "${family_source}/optional/*.qml"
     "${family_source}/optional/*.js" "${family_source}/optional/*.cmake"
     "${family_source}/optional/CMakeLists.txt" "${family_source}/cmake/*.cmake")

@@ -4,7 +4,7 @@ set(other_source "${FAMILY_SOURCE}")
 if(CASE MATCHES "^(identical_copy|changed_header|changed_build|incremental_change)$")
     set(other_source "${TEST_ROOT}/copy")
     file(MAKE_DIRECTORY "${other_source}")
-    file(COPY "${FAMILY_SOURCE}/CMakeLists.txt" "${FAMILY_SOURCE}/include" "${FAMILY_SOURCE}/src"
+    file(COPY "${FAMILY_SOURCE}/CMakeLists.txt" "${FAMILY_SOURCE}/include"
         "${FAMILY_SOURCE}/optional" "${FAMILY_SOURCE}/cmake" "${FAMILY_SOURCE}/models"
         DESTINATION "${other_source}")
     if(CASE STREQUAL "changed_header")

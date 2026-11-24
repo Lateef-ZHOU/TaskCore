@@ -9,7 +9,6 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
-#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -29,7 +28,6 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
-#include <QFileInfo>
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -59,21 +57,12 @@ static_assert(!std::is_copy_constructible_v<AcqJson::JsonDocument<1>> && !std::i
 void checkJsonNodes()
 {
     using namespace AcqJson;
-    QTemporaryDir temp;
-    check(temp.isValid(), "temporary directory unavailable");
-    const auto serialize = [&](const JsonValue &root) {
-        ExclusiveFile file(QDir(temp.path()).filesystemPath() / "node");
-        std::array<char, 256> buffer;
-        rapidjson::FileWriteStream stream(file.get(), buffer.data(), buffer.size());
+    const auto serialize = [](const JsonValue &root) {
+        std::ostringstream text;
+        rapidjson::OStreamWrapper stream(text);
         Writer out(stream);
         root.write(out);
-        stream.Flush();
-        check(std::fseek(file.get(), 0, SEEK_SET) == 0, "cannot rewind node output");
-        std::string text;
-        while (const auto size = std::fread(buffer.data(), 1, buffer.size(), file.get()))
-            text.append(buffer.data(), size);
-        check(!std::ferror(file.get()), "cannot read node output");
-        return text;
+        return text.str();
     };
     check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
           "integer root lost precision");
@@ -124,10 +113,9 @@ QJsonObject readCompleted(const QString &path)
     elapsed.start();
     while (elapsed.elapsed() < 5000) {
         QFile file(path);
-        if (QFileInfo(path).size() > 0 && file.open(QIODevice::ReadOnly)) {
+        if (file.open(QIODevice::ReadOnly)) {
             const auto document = QJsonDocument::fromJson(file.readAll());
-            check(document.isObject(), "published acquisition file contains incomplete JSON");
-            return document.object();
+            if (document.isObject()) return document.object();
         }
         QThread::msleep(5);
     }
@@ -497,36 +485,6 @@ int main(int argc, char **argv)
     check(fileFailure == "Cannot open acquisition file: " + occupiedPath.toStdString() + " ("
           + std::make_error_code(std::errc::is_a_directory).message() + ")\n",
           "file failure lacks stage, path or concrete error");
-#ifdef _WIN32
-    // 已发布文件仍由读写者独占时，验证生产保存路径报告发布失败并撤除这次暂存。
-    const auto busyDir = saveRoot / "busy";
-    std::filesystem::create_directory(busyDir);
-    const auto busyPath = busyDir / (stem.toStdString() + ".json");
-    auto busyFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "busy", false));
-    check(busyFrame->feed(payload, at), "busy frame did not complete");
-    {
-        ExclusiveFile holder(busyPath);
-        check(std::fputs("{}", holder.get()) >= 0 && std::fflush(holder.get()) == 0, "cannot prepare previous file");
-        const auto message = captureSaveError([&] {
-            AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(busyFrame), "Card");
-        });
-        const auto bytes = busyPath.generic_u8string();
-        check(message.starts_with("Cannot save acquisition file: " + std::string(bytes.begin(), bytes.end()) + " ("),
-              "busy target did not report publication failure");
-    }
-    QFile busyFile(busyPath);
-    check(busyFile.open(QIODevice::ReadOnly) && busyFile.readAll() == "{}", "failed publication lost previous JSON");
-    busyFile.close();
-    for (const auto &entry : std::filesystem::directory_iterator(busyDir))
-        check(entry.path() == busyPath, "failed publication left temporary files");
-    AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(busyFrame)), "Card");
-    // 先等原先的空对象被替换，再验证重试发布的帧。
-    QElapsedTimer wait;
-    wait.start();
-    while (QFileInfo(busyPath).size() <= 2 && wait.elapsed() < 5000) QThread::msleep(5);
-    check(readCompleted(busyFile.fileName()).value("frame").toObject().value("card").toString() == "Card",
-          "unlocked acquisition was not published on retry");
-#endif
     std::cout << "saving checks passed: " << checks << '\n';
     return 0;
 }

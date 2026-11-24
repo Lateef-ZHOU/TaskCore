@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
@@ -42,7 +41,7 @@ concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector
 //   键名英文；常规数值 6 位有效数字，逐点坐标 17 位；缺测（NaN / 无朝向）写 null；通道顺序与名称取自采集帧。
 //
 // 入口起 detached 线程即返回，线程按值持只读份额；逐段流式写出，不在内存里整体构造 JSON。
-// 保存入口统一检查 saveRoot，空时不启动写盘线程。进程退出不等待保存线程，发布前退出可能留下暂存目录。
+// 保存入口统一检查 saveRoot，空时不启动写盘线程。进程退出不等待保存线程，目标文件可能只写入一部分。
 // ============================================================
 class AcqSaver
 {
@@ -214,32 +213,6 @@ private:
         return std::make_shared<AcqJson::JsonMember>(std::move(key), std::make_unique<Value>(std::move(value)));
     }
 
-    // 每次保存独占同卷暂存目录。文件句柄先析构，再清理尚未发布的文件和目录。
-    class StagingDirectory
-    {
-    public:
-        explicit StagingDirectory(const std::filesystem::path &parent)
-        {
-            static std::atomic<unsigned long long> serial{0};
-            for (;;) {
-                path = parent / (".acq-save-" + std::to_string(serial.fetch_add(1, std::memory_order_relaxed)));
-                std::error_code ec;
-                if (std::filesystem::create_directory(path, ec)) return;
-                if (ec && ec != std::errc::file_exists)
-                    throw std::filesystem::filesystem_error("create staging directory", path, ec);
-            }
-        }
-        StagingDirectory(const StagingDirectory &) = delete;
-        StagingDirectory &operator=(const StagingDirectory &) = delete;
-        ~StagingDirectory()
-        {
-            std::error_code ignored;
-            std::filesystem::remove(path / "frame", ignored);
-            std::filesystem::remove(path, ignored);
-        }
-        std::filesystem::path path;
-    };
-
     static std::string utf8Path(const std::filesystem::path &path)
     {
         const auto text = path.generic_u8string();
@@ -274,19 +247,15 @@ private:
                 << " for file: " << utf8Path(target) << " (" << ec.message() << ')' << std::endl;
             return;
         }
-        const char *stage = "open";
+        const char *stage;
         try {
-            if (std::filesystem::is_directory(target, ec))
-                throw std::filesystem::filesystem_error("open", target, std::make_error_code(std::errc::is_a_directory));
-            StagingDirectory staging(directory);
-            JsonDocument<2> document{staging.path, "frame", {
+            JsonDocument<2> document{directory, filename, {
                 field("frame", std::move(metadata)), field("channels", std::move(channels))
             }};
-            auto file = document.save();
-            stage = "save";
-            file.renameTo(target);
+            document.save();
             return;
         } catch (const std::filesystem::filesystem_error &error) {
+            stage = "open";
             ec = error.code();
         } catch (const std::system_error &error) {
             stage = "save";

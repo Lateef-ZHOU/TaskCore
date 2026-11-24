@@ -12,7 +12,6 @@ if(NOT TARGET Lidar::DeviceCore OR NOT TARGET Lidar::Algorithm)
     message(FATAL_ERROR "FamilyCore requires Lidar::DeviceCore and Lidar::Algorithm")
 endif()
 add_library(LidarFamilyCore STATIC
-    src/ExclusiveFile.cpp
     include/GMBFamily/GMBDevice.h)
 set_target_properties(LidarFamilyCore PROPERTIES AUTOMOC ON)
 qt_extract_metatypes(LidarFamilyCore)

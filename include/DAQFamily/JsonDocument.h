@@ -1,23 +1,20 @@
 #pragma once
-#include "DAQFamily/ExclusiveFile.h"
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
-#include <ios>
+#include <fstream>
 #include <memory>
-#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
 
-#include <rapidjson/filewritestream.h>
+#include <rapidjson/ostreamwrapper.h>
 #include <rapidjson/writer.h>
 
 namespace AcqJson {
-using Writer = rapidjson::Writer<rapidjson::FileWriteStream>;
+using Writer = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
 inline rapidjson::SizeType textLength(const std::string &text)
 {
@@ -110,45 +107,48 @@ private:
     std::array<std::shared_ptr<JsonMember>, N> members_;
 };
 
-// 文档只写调用方指定的路径。成功时把仍然打开的独占句柄交给调用方。
+// 直接覆盖最终文件。写出中断时，该路径保留已经写入的内容。
 template<std::size_t N>
 class JsonDocument final : public JsonObject<N>
 {
 public:
     JsonDocument(const std::filesystem::path &directory, const std::filesystem::path &filename,
                  std::array<std::shared_ptr<JsonMember>, N> members)
-        : JsonObject<N>(std::move(members)), path_(directory / filename) {}
+        : JsonObject<N>(std::move(members)), path_(directory / filename), stream_(file_), writer_(stream_) {}
 
     JsonDocument(const JsonDocument &) = delete;
     JsonDocument &operator=(const JsonDocument &) = delete;
     JsonDocument(JsonDocument &&) = delete;
     JsonDocument &operator=(JsonDocument &&) = delete;
 
-    [[nodiscard]] ExclusiveFile save()
+    void save()
     {
-        ExclusiveFile file(path_);
-        std::array<char, 8192> buffer;
-        rapidjson::FileWriteStream stream(file.get(), buffer.data(), buffer.size());
-        writer_.emplace(stream);
+        errno = 0;
+        file_.open(path_, std::ios::binary | std::ios::trunc);
+        if (!file_) {
+            std::error_code ec{errno, std::generic_category()};
+            std::error_code ignored;
+            if (std::filesystem::is_directory(path_, ignored)) ec = std::make_error_code(std::errc::is_a_directory);
+            else if (!ec) ec = std::make_error_code(std::io_errc::stream);
+            throw std::filesystem::filesystem_error("open", path_, ec);
+        }
+        writer_.Reset(stream_);
         try {
-            JsonObject<N>::write(*writer_);
+            JsonObject<N>::write(writer_);
         } catch (...) {
-            writer_.reset();
+            file_.close();
             throw;
         }
-        writer_.reset();
-        stream.Flush();
-        if (std::fflush(file.get()) != 0)
-            throw std::system_error(errno, std::generic_category());
-        if (std::ferror(file.get()))
-            throw std::system_error(std::make_error_code(std::io_errc::stream));
-        return file;
+        file_.close();
+        if (!file_) throw std::ios_base::failure("write");
     }
 
 private:
     using JsonObject<N>::write;
     const std::filesystem::path path_;
-    std::optional<Writer> writer_;
+    std::ofstream file_;
+    rapidjson::OStreamWrapper stream_;
+    Writer writer_;
 };
 
 } // namespace AcqJson
