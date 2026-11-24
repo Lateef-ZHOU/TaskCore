@@ -10,7 +10,10 @@
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <mutex>
+#include <filesystem>
+#include <future>
+#include <sstream>
+#include <system_error>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -30,18 +33,9 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QThread>
-#include <QtLogging>
 
 namespace {
 int checks = 0;
-std::mutex diagnosticGate;
-std::vector<QString> diagnostics;
-
-void captureDiagnostic(QtMsgType, const QMessageLogContext &, const QString &message)
-{
-    const std::lock_guard lock(diagnosticGate);
-    diagnostics.push_back(message);
-}
 void check(bool ok, const char *message)
 {
     ++checks;
@@ -66,19 +60,24 @@ QJsonObject readCompleted(const QString &path)
     return {};
 }
 
-QString waitDiagnostic(const std::size_t index)
+// 等写诊断的保存线程退出后再恢复 cerr，捕获缓冲覆盖整次异步写入。
+std::string captureSaveError(const auto &submit)
 {
-    QElapsedTimer elapsed;
-    elapsed.start();
-    while (elapsed.elapsed() < 5000) {
+    struct Buffer final : std::stringbuf {
+        std::promise<std::string> message;
+        int sync() override
         {
-            const std::lock_guard lock(diagnosticGate);
-            if (diagnostics.size() > index) return diagnostics[index];
+            message.set_value_at_thread_exit(str());
+            return 0;
         }
-        QThread::msleep(5);
-    }
-    check(false, "save failure diagnostic did not arrive");
-    return {};
+    } buffer;
+    auto result = buffer.message.get_future();
+    auto *previous = std::cerr.rdbuf(&buffer);
+    submit();
+    const auto status = result.wait_for(std::chrono::seconds(5));
+    std::cerr.rdbuf(previous);
+    check(status == std::future_status::ready, "save failure diagnostic did not arrive");
+    return result.get();
 }
 
 // 两路：A 正常换算；B 以 NaN 参考造出缺测风速，检查缺测写成 null。
@@ -377,27 +376,32 @@ int main(int argc, char **argv)
         check(!escapedBytes.contains(code), "raw control character leaked into JSON");
 
     // 用普通文件阻挡目录创建，用目录占据目标文件名；跨平台稳定触发两种失败，不依赖权限配置。
-    const auto previousHandler = qInstallMessageHandler(captureDiagnostic);
     QFile obstacle(root.filePath("obstacle"));
     check(obstacle.open(QIODevice::WriteOnly), "cannot create directory obstacle");
     obstacle.close();
     auto blockedFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "obstacle/session", false));
     check(blockedFrame->feed(payload, at), "blocked frame did not complete");
-    AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(blockedFrame)), "Card");
-    const auto directoryFailure = waitDiagnostic(0);
-    check(directoryFailure.contains("Cannot create acquisition directory:")
-          && directoryFailure.contains(root.filePath("obstacle/session"))
-          && directoryFailure.contains(stem + ".json"), "directory failure lacks stage or full path");
+    std::error_code directoryError;
+    std::filesystem::create_directories(saveRoot / "obstacle/session", directoryError);
+    check(bool(directoryError), "expected directory creation failure");
+    const auto directoryFailure = captureSaveError([&] {
+        AcqSaver::saveFrame(std::shared_ptr<const SavedFrame>(std::move(blockedFrame)), "Card");
+    });
+    const auto directory = root.filePath("obstacle/session").toStdString();
+    check(directoryFailure == "Cannot create acquisition directory: " + directory + " for file: "
+          + directory + "/" + stem.toStdString() + ".json (" + directoryError.message() + ")\n",
+          "directory failure lacks stage, path or concrete error");
 
     const auto occupiedPath = root.filePath("occupied/profile_" + stem + ".json");
     check(QDir().mkpath(occupiedPath), "cannot create filename obstacle");
     auto occupiedFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "occupied", true));
     check(occupiedFrame->feed(payload, at), "occupied frame did not complete");
-    AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{unit});
-    const auto fileFailure = waitDiagnostic(1);
-    check(fileFailure.contains("Cannot open acquisition file:") && fileFailure.contains(occupiedPath)
-          && fileFailure.contains(QString::fromStdString(std::make_error_code(std::errc::is_a_directory).message())), "file failure lacks path or concrete error");
-    qInstallMessageHandler(previousHandler);
+    const auto fileFailure = captureSaveError([&] {
+        AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{unit});
+    });
+    check(fileFailure == "Cannot open acquisition file: " + occupiedPath.toStdString() + " ("
+          + std::make_error_code(std::errc::is_a_directory).message() + ")\n",
+          "file failure lacks stage, path or concrete error");
     std::cout << "saving checks passed: " << checks << '\n';
     return 0;
 }

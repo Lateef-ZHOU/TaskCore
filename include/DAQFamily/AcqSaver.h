@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <format>
 #include <system_error>
 #include <concepts>
@@ -16,12 +17,12 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <syncstream>
 #include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <ranges>
-#include <QDebug>
 
 #include "DAQFamily/DAQCollector.h"
 #include "DataArrays.h"
@@ -116,8 +117,8 @@ private:
             std::error_code ec;
             if (!dir.empty()) std::filesystem::create_directories(dir, ec);
             if (ec) {
-                qWarning("Cannot create acquisition directory: %s for file: %s (%s)",
-                         utf8Path(dir).c_str(), utf8Path(path_).c_str(), ec.message().c_str());
+                std::osyncstream(std::cerr) << "Cannot create acquisition directory: " << utf8Path(dir)
+                    << " for file: " << utf8Path(path_) << " (" << ec.message() << ')' << std::endl;
                 return false;
             }
             if (std::filesystem::is_directory(path_, ec))
@@ -207,7 +208,8 @@ private:
         }
         bool fail(const char *stage, const std::error_code &ec) const
         {
-            qWarning("Cannot %s acquisition file: %s (%s)", stage, utf8Path(path_).c_str(), ec.message().c_str());
+            std::osyncstream(std::cerr) << "Cannot " << stage << " acquisition file: " << utf8Path(path_)
+                << " (" << ec.message() << ')' << std::endl;
             return false;
         }
         std::filesystem::path path_, staging_;
