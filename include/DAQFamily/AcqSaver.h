@@ -25,9 +25,7 @@
 #include <utility>
 #include <ranges>
 
-#include <rapidjson/ostreamwrapper.h>
-#include <rapidjson/writer.h>
-
+#include "DAQFamily/JsonDocument.h"
 #include "DAQFamily/DAQCollector.h"
 #include "DataArrays.h"
 #include "DAQFamily/DAQFrames.h"
@@ -77,9 +75,9 @@ public:
         if (!frame || !frame->parameters.saveRoot) return;
         std::thread([context = frame->parameters, at = frame->frameTime(),
                      channels = frame->channels(), card = std::move(card)] {
-            writeDocument(context, at, &card, [&](JsonWriter &out) {
-                std::apply([&](const auto &...ch) { (writeChannel(out, ch), ...); }, channels);
-            });
+            writeDocument(context, at, &card, AcqJson::JsonArray{[&](const auto &element) {
+                std::apply([&](const auto &...ch) { (element(channelObject(ch)), ...); }, channels);
+            }});
         }).detach();
     }
 
@@ -94,10 +92,14 @@ public:
             return std::array<std::string, sizeof...(ch)>{(ch.name ? ch.name : "")...};
         }, frame->channels());
         std::thread([context = frame->parameters, at = frame->frameTime(), channels = std::move(channels), names = std::move(names)] {
-            writeDocument(context, at, nullptr, [&](JsonWriter &out) {
+            writeDocument(context, at, nullptr, AcqJson::JsonArray{[&](const auto &element) {
                 std::size_t index = 0;
-                std::apply([&](const auto &...profile) { (writeProfile(out, profile, names, index++), ...); }, channels);
-            });
+                const auto addProfile = [&](const auto &profile) {
+                    if (profile) element(profileObject(*profile, index < names.size() ? names[index] : ""));
+                    ++index;
+                };
+                std::apply([&](const auto &...profile) { (addProfile(profile), ...); }, channels);
+            }});
         }).detach();
     }
 
@@ -106,8 +108,6 @@ private:
     {
         return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
     }
-
-    using JsonWriter = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
     // 同目录暂存，成功关闭后发布；中途失败由析构清理。
     class StagedFile
@@ -177,101 +177,98 @@ private:
         std::ofstream file_;
     };
 
-    static void writeString(JsonWriter &out, const std::string &text)
-    {
-        if (!std::in_range<rapidjson::SizeType>(text.size()))
-            throw std::system_error(std::make_error_code(std::errc::value_too_large));
-        out.String(text.data(), static_cast<rapidjson::SizeType>(text.size()));
-    }
+    using Number = AcqJson::JsonNumber<6>;
+    using Coordinate = AcqJson::JsonNumber<std::numeric_limits<double>::max_digits10>;
 
-    template<int Precision = 6>
-    static void writeNumber(JsonWriter &out, const double value)
+    // 一个测量值占 12 字节，零和缺测在同一宽度内右对齐。
+    struct Sample
     {
-        if (!std::isfinite(value)) {
-            out.Null();
-            return;
+        double value;
+        void write(AcqJson::Writer &out) const
+        {
+            if (!std::isfinite(value)) {
+                constexpr char missing[] = "        null";
+                out.RawValue(missing, sizeof(missing) - 1, rapidjson::kNullType);
+                return;
+            }
+            if (value == 0.0) {
+                constexpr char zero[] = "           0";
+                out.RawValue(zero, sizeof(zero) - 1, rapidjson::kNumberType);
+                return;
+            }
+
+            // 先按六位有效数字舍入成 d.ddddde±NN，再在文本上移位，保留次正规数。
+            std::array<char, 16> scientific;
+            const auto result = std::to_chars(scientific.data(), scientific.data() + scientific.size(),
+                std::abs(value), std::chars_format::scientific, 5);
+            if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
+            const char *sign = scientific.data() + 8;
+            int exponent = 0;
+            (void)std::from_chars(*sign == '+' ? sign + 1 : sign, result.ptr, exponent);
+            exponent -= 5;
+
+            char field[] = " 000000E+000";
+            field[0] = value < 0 ? '-' : ' ';
+            field[1] = scientific[0];
+            std::copy_n(scientific.data() + 2, 5, field + 2);
+            field[8] = exponent < 0 ? '-' : '+';
+            const int magnitude = std::abs(exponent); // binary64 移位后的指数为 -329 到 +303。
+            field[9]  = static_cast<char>('0' + magnitude / 100);
+            field[10] = static_cast<char>('0' + magnitude / 10 % 10);
+            field[11] = static_cast<char>('0' + magnitude % 10);
+            out.RawValue(field, sizeof(field) - 1, rapidjson::kNumberType);
         }
-        // 保留标准库有效数字与舍入规则；交给 Writer 的是 JSON 数字。
-        std::array<char, 32> buffer;
-        const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
-            value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
-        if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
-        out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
-    }
+    };
 
-    // 每个测量值占 12 字节，补位空格属于 JSON 空白，缺测仍是 null。
-    static void writeSample(JsonWriter &out, const double value)
+    template<class Leaf, std::ranges::viewable_range R>
+    static auto numberArray(R &&values)
     {
-        if (!std::isfinite(value)) {
-            constexpr char missing[] = "        null";
-            out.RawValue(missing, sizeof(missing) - 1, rapidjson::kNullType);
-            return;
-        }
-        if (value == 0.0) {
-            constexpr char zero[] = "           0";
-            out.RawValue(zero, sizeof(zero) - 1, rapidjson::kNumberType);
-            return;
-        }
-
-        // 先按六位有效数字舍入成 d.ddddde±NN，再在文本上移位，保留次正规数。
-        std::array<char, 16> scientific;
-        const auto result = std::to_chars(scientific.data(), scientific.data() + scientific.size(),
-            std::abs(value), std::chars_format::scientific, 5);
-        if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
-        const char *sign = scientific.data() + 8;
-        int exponent = 0;
-        (void)std::from_chars(*sign == '+' ? sign + 1 : sign, result.ptr, exponent);
-        exponent -= 5;
-
-        char field[] = " 000000E+000";
-        field[0] = value < 0 ? '-' : ' ';
-        field[1] = scientific[0];
-        std::copy_n(scientific.data() + 2, 5, field + 2);
-        field[8] = exponent < 0 ? '-' : '+';
-        const int magnitude = std::abs(exponent); // binary64 移位后的指数为 -329 到 +303。
-        field[9]  = static_cast<char>('0' + magnitude / 100);
-        field[10] = static_cast<char>('0' + magnitude / 10 % 10);
-        field[11] = static_cast<char>('0' + magnitude % 10);
-        out.RawValue(field, sizeof(field) - 1, rapidjson::kNumberType);
+        return AcqJson::JsonArray{[values = std::views::all(std::forward<R>(values))](const auto &element) {
+            for (const double value : values) element(Leaf{value});
+        }};
     }
 
-    static void writeNumbers(JsonWriter &out, const auto &values, const auto writeValue)
+    template<class Leaf>
+    static auto resultArray(const auto &result)
     {
-        out.StartArray();
-        for (const double value : values) writeValue(out, value);
-        out.EndArray();
+        return AcqJson::JsonArray{[&result](const auto &element) {
+            if (result) {
+                for (const double value : *result) element(Leaf{value});
+            }
+        }};
     }
 
-    // 两种文件共用帧元信息和通道数组；只有采集帧带设备标识。
+    // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        const auto &writeChannels)
+        const AcqJson::JsonValue auto &channels)
     {
+        using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
         const auto filename = (card ? "" : "profile_") + fileStem(at) + ".json";
         StagedFile file(*context.saveRoot / session / filename);
         if (!file.open()) return;
         rapidjson::OStreamWrapper stream(file.stream());
-        JsonWriter out(stream);
+        Writer out(stream);
         try {
-            out.StartObject();
-            out.Key("frame");
-            out.StartObject();
-            out.Key("session"); writeString(out, context.sessionDir);
-            out.Key("frameTime"); writeString(out, timeStem(at));
-            out.Key("azimuthDeg"); writeNumber(out, context.pose ? context.pose->azimuth() : std::nan(""));
-            out.Key("elevationDeg"); writeNumber(out, context.pose ? context.pose->elevation() : std::nan(""));
-            out.Key("sync"); out.Bool(context.sync);
-            out.Key("accumSec"); writeNumber(out, context.accumSec);
-            if (card) {
-                out.Key("card");
-                writeString(out, *card);
-            }
-            out.EndObject();
-            out.Key("channels");
-            out.StartArray();
-            writeChannels(out);
-            out.EndArray();
-            out.EndObject();
+            const auto metadata = JsonObject{[&](const auto &field) {
+                field("session", JsonString{context.sessionDir});
+                field("frameTime", JsonString{timeStem(at)});
+                if (context.pose) {
+                    field("azimuthDeg", Number{context.pose->azimuth()});
+                    field("elevationDeg", Number{context.pose->elevation()});
+                } else {
+                    field("azimuthDeg", JsonNull{});
+                    field("elevationDeg", JsonNull{});
+                }
+                field("sync", JsonBool{context.sync});
+                field("accumSec", Number{static_cast<double>(context.accumSec)});
+                if (card) field("card", JsonString{*card});
+            }};
+            const JsonDocument document{JsonObject{[&](const auto &field) {
+                field("frame", metadata);
+                field("channels", channels);
+            }}};
+            document.write(out);
         } catch (const std::system_error &error) {
             file.fail("save", error.code());
             return;
@@ -279,103 +276,66 @@ private:
         file.commit();
     }
 
-    // 轴一律写成「起点 + 步长」；非线性映射改写逐点坐标数组。
     template<MappingLike Axis>
-    static auto axisValues()
+    static void axisFields(const auto &field, const char *startKey, const char *stepKey, const char *pointsKey)
     {
-        return std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count))
-            | std::views::transform([](std::size_t index) { return Axis::at(index); });
+        if constexpr (Axis::uniform) {
+            field(startKey, Number{Axis::start});
+            field(stepKey, Number{Axis::step});
+        } else {
+            const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
+            field(pointsKey, numberArray<Coordinate>(indices | std::views::transform([](std::size_t i) { return Axis::at(i); })));
+        }
     }
 
-    // 一路通道：三条轴、功率谱、径向风与 CNR。
     template<class Channel>
-    static void writeChannel(JsonWriter &out, const Channel &channel)
+    static auto channelObject(const Channel &channel)
     {
+        using namespace AcqJson;
         using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
         using Range = typename Spectrum::RowAxisType;
-        using Frequency = typename Spectrum::ColumnAxisType;
-        using Wind = typename Spectrum::WindType;
-        out.StartObject();
-        out.Key("name"); out.String(channel.name ? channel.name : "");
-        const auto &spectrum = *channel.spectrum;
-        if constexpr (Range::uniform)
-        {
-            out.Key("startRange"); writeNumber(out, Range::start);
-            out.Key("rangeStep"); writeNumber(out, Range::step);
-        }
-        else
-        {
-            out.Key("ranges"); writeNumbers(out, axisValues<Range>(), writeNumber<std::numeric_limits<double>::max_digits10>);
-        }
-        if constexpr (Frequency::uniform)
-        {
-            out.Key("startFreq"); writeNumber(out, Frequency::start);
-            out.Key("freqStep"); writeNumber(out, Frequency::step);
-        }
-        else
-        {
-            out.Key("freqs"); writeNumbers(out, axisValues<Frequency>(), writeNumber<std::numeric_limits<double>::max_digits10>);
-        }
-        if constexpr (Wind::uniform)
-        {
-            out.Key("startWind"); writeNumber(out, Wind::start);
-            out.Key("windStep"); writeNumber(out, Wind::step);
-        }
-        else
-        {
-            out.Key("winds"); writeNumbers(out, axisValues<Wind>(), writeNumber<std::numeric_limits<double>::max_digits10>);
-        }
-        out.Key("spectrum");
-        out.StartArray();
-        for (int row = 0; row < Range::count; ++row) writeNumbers(out, spectrum.row(row), writeSample);
-        out.EndArray();
-        const auto writeResult = [&](const auto &result, const auto writeValue) {
-            if (result) writeNumbers(out, *result, writeValue);
-            else {
-                out.StartArray();
-                out.EndArray();
-            }
-        };
-        out.Key("radialWind"); writeResult(channel.radialWind, writeSample);
-        out.Key("cnr"); writeResult(channel.cnr, writeNumber<>);
-        out.EndObject();
+        return JsonObject{[&channel](const auto &field) {
+            field("name", JsonString{channel.name ? channel.name : ""});
+            axisFields<Range>(field, "startRange", "rangeStep", "ranges");
+            axisFields<typename Spectrum::ColumnAxisType>(field, "startFreq", "freqStep", "freqs");
+            axisFields<typename Spectrum::WindType>(field, "startWind", "windStep", "winds");
+            field("spectrum", JsonArray{[&channel](const auto &row) {
+                for (int gate = 0; gate < Range::count; ++gate)
+                    row(numberArray<Sample>(channel.spectrum->row(gate)));
+            }});
+            field("radialWind", resultArray<Sample>(channel.radialWind));
+            field("cnr", resultArray<Number>(channel.cnr));
+        }};
     }
 
-    template<class Range, std::size_t NameCount>
-    static void writeProfile(JsonWriter &out,
-        const std::shared_ptr<const TimedArray1D<Range, std::optional<LinAlg::Vec3>>> &pointer,
-        const std::array<std::string, NameCount> &names, const std::size_t index)
+    template<class Range>
+    static auto profileObject(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &profile, std::string name)
     {
-        if (!pointer) return;
-        const auto &profile = *pointer;
-        out.StartObject();
-        out.Key("name");
-        if (index < names.size()) writeString(out, names[index]);
-        else out.String("");
-        if constexpr (Range::uniform)
-        {
-            out.Key("startHeight"); writeNumber(out, profile.start());
-            out.Key("heightStep"); writeNumber(out, profile.step());
-        }
-        else
-        {
-            const auto height = [&profile](std::size_t gate) { return profile.position(gate); };
-            out.Key("heights"); writeNumbers(out, std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count))
-                | std::views::transform(height), writeNumber<std::numeric_limits<double>::max_digits10>);
-        }
-        out.Key("horizontalDirectionDeg"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
-            if (!wind) return std::numeric_limits<double>::quiet_NaN();
-            double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
-            if (from < 0.0) from += 360.0;
-            if (from >= 360.0) from -= 360.0;
-            return from;
-        }), writeSample);
-        out.Key("horizontalSpeed"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
-            return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
-        }), writeSample);
-        out.Key("verticalSpeed"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
-            return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
-        }), writeSample);
-        out.EndObject();
+        using namespace AcqJson;
+        return JsonObject{[&profile, name = JsonString{std::move(name)}](const auto &field) {
+            field("name", name);
+            if constexpr (Range::uniform) {
+                field("startHeight", Number{profile.start()});
+                field("heightStep", Number{profile.step()});
+            } else {
+                const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+                field("heights", numberArray<Coordinate>(indices | std::views::transform(
+                    [&profile](std::size_t gate) { return profile.position(gate); })));
+            }
+            const auto winds = profile.values();
+            field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                if (!wind) return std::numeric_limits<double>::quiet_NaN();
+                double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
+                if (from < 0.0) from += 360.0;
+                if (from >= 360.0) from -= 360.0;
+                return from;
+            })));
+            field("horizontalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
+            })));
+            field("verticalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
+            })));
+        }};
     }
 };

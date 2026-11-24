@@ -1,5 +1,6 @@
 #include "DAQFamily/AcqSaver.h"
 #include "DAQFamily/DAQFrames.h"
+#include "DAQFamily/JsonDocument.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -41,6 +42,35 @@ void check(bool ok, const char *message)
 {
     ++checks;
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
+}
+
+void checkJsonNodes()
+{
+    using namespace AcqJson;
+    const auto serialize = [](const auto &document) {
+        std::ostringstream text;
+        rapidjson::OStreamWrapper stream(text);
+        Writer out(stream);
+        document.write(out);
+        return text.str();
+    };
+    check(serialize(JsonDocument{JsonInteger{9007199254740993LL}}) == "9007199254740993",
+          "integer root lost precision");
+    std::array<int, 2> samples{1, 2};
+    const JsonDocument document{JsonArray{[&](const auto &element) {
+        element(JsonObject{[&](const auto &field) {
+            field(std::string("a\0b", 3), JsonArray{[&](const auto &sample) {
+                for (int value : samples) sample(JsonInteger{value});
+            }});
+        }});
+        element(JsonBool{false});
+        element(JsonNull{});
+        element(JsonObject{[](const auto &) {}});
+        element(JsonArray{[](const auto &) {}});
+    }}};
+    samples[0] = 3;
+    check(serialize(document) == R"([{"a\u0000b":[3,2]},false,null,{},[]])",
+          "nested nodes, escaped key or lazy array traversal differs");
 }
 
 // 只等待测试自己提交的单个文件成为完整 JSON，不给生产保存器增加排空/回调接口。
@@ -193,6 +223,7 @@ static constexpr unsigned char payload[] = {'x'};
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    checkJsonNodes();
     QTemporaryDir temp;
     check(temp.isValid(), "temporary directory unavailable");
     const QDir root(QDir(temp.path()).filePath(QStringLiteral("采集根 +#%")));
