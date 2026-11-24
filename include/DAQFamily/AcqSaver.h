@@ -177,8 +177,26 @@ private:
         std::ofstream file_;
     };
 
-    using Number = AcqJson::JsonNumber<6>;
-    using Coordinate = AcqJson::JsonNumber<std::numeric_limits<double>::max_digits10>;
+    template<int Precision>
+    struct Decimal : AcqJson::JsonValue
+    {
+        explicit Decimal(double number) : value(number) {}
+        double value;
+        void write(AcqJson::Writer &out) const override
+        {
+            if (!std::isfinite(value)) {
+                out.Null();
+                return;
+            }
+            std::array<char, 32> buffer;
+            const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+                value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
+            if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
+            out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
+        }
+    };
+    using Number = Decimal<6>;
+    using Coordinate = Decimal<std::numeric_limits<double>::max_digits10>;
 
     // 保存线程直接遍历大数组和实际存在的风廓线通道。
     template<class Elements>
@@ -243,15 +261,23 @@ private:
         }};
     }
 
-    template<class Leaf>
-    static auto resultArray(const auto &result)
+    template<std::size_t N, class Leaf>
+    class JsonNumber final : public AcqJson::JsonValue
     {
-        return StreamedArray{[&result](const auto &element) {
-            if (result) {
-                for (const double value : *result) element(Leaf{value});
+    public:
+        explicit JsonNumber(std::shared_ptr<const std::array<double, N>> values) noexcept
+            : values_(std::move(values)) {}
+        void write(AcqJson::Writer &out) const override
+        {
+            out.StartArray();
+            if (values_) {
+                for (const double value : *values_) Leaf{value}.write(out);
             }
-        }};
-    }
+            out.EndArray();
+        }
+    private:
+        std::shared_ptr<const std::array<double, N>> values_;
+    };
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
@@ -319,8 +345,8 @@ private:
                 for (int gate = 0; gate < Range::count; ++gate)
                     row(numberArray<Sample>(channel.spectrum->row(gate)));
             }});
-            field("radialWind", resultArray<Sample>(channel.radialWind));
-            field("cnr", resultArray<Number>(channel.cnr));
+            field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)});
+            field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)});
         }};
         return std::make_shared<decltype(object)>(std::move(object));
     }

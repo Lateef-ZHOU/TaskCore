@@ -302,9 +302,9 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、浮点数、对象、数组以及采集专用的定宽测量值都公开继承它。`JsonMember<Value>` 按值持有字段名和具体节点，传入可复制的左值时复制节点，传入右值时可移动构造。`JsonArray<N>` 持有 N 个 `std::shared_ptr<JsonValue>`，按下标顺序写出各节点，空指针占一项并写为 `null`，零长度数组写为 `[]`。`JsonDocument` 按值持有具体根节点。所有节点共用一个 RapidJSON Writer，对象按字段声明顺序写键和值。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonMember<Value>` 按值持有字段名和具体节点，传入可复制的左值时复制节点，传入右值时可移动构造。`JsonArray<N>` 持有 N 个 `std::shared_ptr<JsonValue>`，按下标顺序写出各节点，空指针占一项并写为 `null`，零长度数组写为 `[]`。`JsonDocument` 按值持有具体根节点。所有节点共用一个 RapidJSON Writer，对象按字段声明顺序写键和值。
 
-采集帧的 `channels` 使用定长数组，每个通道占一项。保存线程直接遍历原帧中的谱行、坐标和风层，风廓线文件仅列出实际存在的通道。
+采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
 保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 向二进制 `std::ofstream` 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
 

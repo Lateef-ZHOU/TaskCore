@@ -1,7 +1,5 @@
 #pragma once
 #include <array>
-#include <charconv>
-#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -55,25 +53,6 @@ struct JsonInteger : public JsonValue
     explicit JsonInteger(std::int64_t number = 0) : value(number) {}
     std::int64_t value;
     void write(Writer &out) const override { out.Int64(value); }
-};
-
-template<int Precision>
-struct JsonNumber : public JsonValue
-{
-    explicit JsonNumber(double number = 0.0) : value(number) {}
-    double value;
-    void write(Writer &out) const override
-    {
-        if (!std::isfinite(value)) {
-            out.Null();
-            return;
-        }
-        std::array<char, 32> buffer;
-        const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
-            value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
-        if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
-        out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
-    }
 };
 
 template<std::size_t N>
