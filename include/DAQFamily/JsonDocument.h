@@ -1,6 +1,5 @@
 #pragma once
 #include <array>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -106,10 +105,4 @@ private:
     std::array<std::shared_ptr<JsonMember>, N> members_;
 };
 
-template<std::derived_from<JsonValue> Root>
-struct JsonDocument
-{
-    Root root;
-    void write(Writer &out) const { root.write(out); }
-};
 } // namespace AcqJson

@@ -309,10 +309,10 @@ private:
                 field("accumSec", Number{static_cast<double>(context.accumSec)}),
                 card ? field("card", JsonString{*card}) : nullptr
             }};
-            const JsonDocument document{JsonObject<2>{{
+            const JsonObject<2> root{{
                 field("frame", std::move(metadata)), field("channels", std::move(channels))
-            }}};
-            document.write(out);
+            }};
+            root.write(out);
         } catch (const std::system_error &error) {
             file.fail("save", error.code());
             return;

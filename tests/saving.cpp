@@ -47,12 +47,8 @@ void check(bool ok, const char *message)
 }
 
 struct UnrelatedWriter { void write(AcqJson::Writer &) const {} };
-template<class T>
-concept HasDocumentRoot = requires(T value) { AcqJson::JsonDocument{value}; };
 static_assert(std::is_abstract_v<AcqJson::JsonValue>);
-static_assert(HasDocumentRoot<AcqJson::JsonString> && HasDocumentRoot<AcqJson::JsonNull>);
-static_assert(!HasDocumentRoot<UnrelatedWriter>);
-static_assert(!HasDocumentRoot<AcqJson::JsonMember>);
+static_assert(!std::derived_from<AcqJson::JsonMember, AcqJson::JsonValue>);
 static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::unique_ptr<AcqJson::JsonValue>>);
 static_assert(!std::is_copy_constructible_v<AcqJson::JsonMember>);
 static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::unique_ptr<UnrelatedWriter>>);
@@ -60,14 +56,14 @@ static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::un
 void checkJsonNodes()
 {
     using namespace AcqJson;
-    const auto serialize = [](const auto &document) {
+    const auto serialize = [](const JsonValue &root) {
         std::ostringstream text;
         rapidjson::OStreamWrapper stream(text);
         Writer out(stream);
-        document.write(out);
+        root.write(out);
         return text.str();
     };
-    check(serialize(JsonDocument{JsonInteger{9007199254740993LL}}) == "9007199254740993",
+    check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
           "integer root lost precision");
     auto source = std::make_unique<JsonString>("original");
     const auto *address = source.get();
@@ -95,15 +91,15 @@ void checkJsonNodes()
             std::make_shared<JsonMember>(std::string("a\0b", 3), std::move(numbers)),
             std::make_shared<JsonMember>("owned", std::move(nested))
         });
-        const JsonDocument document{JsonArray<7>{{
+        const JsonArray<7> array{{
             std::move(object), std::make_shared<JsonBool>(false),
             text, std::make_shared<JsonNull>(), nullptr, std::make_shared<JsonObject<0>>(),
             std::make_shared<JsonArray<0>>()
-        }}};
+        }};
         text->value = "wind";
         text.reset();
         check(!observed.expired(), "JSON array did not retain its shared element");
-        check(serialize(document) == R"([{"a\u0000b":[3,2],"owned":{"n":9}},false,"wind",null,null,{},[]])",
+        check(serialize(array) == R"([{"a\u0000b":[3,2],"owned":{"n":9}},false,"wind",null,null,{},[]])",
               "heterogeneous JSON array order, nulls, nesting or shared value differs");
     }
     check(observed.expired(), "JSON array did not release its shared element");
