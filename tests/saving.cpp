@@ -106,7 +106,8 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
 }
 
 using SavedAChannel = SavedChannel<SavedARange, SavedAFrequency, SavedAWind>;
-constexpr std::array<double, 3> savedBEdges() { return {0.0, 15.0, 75.0}; }
+constexpr double savedBSecondGate = 15.123456789012345;
+constexpr std::array<double, 3> savedBEdges() { return {0.0, savedBSecondGate, 75.0}; }
 using SavedBRange = NonLinearMapping<savedBEdges>;
 // B 路要造缺测风速：频率轴照常，只把「下标 → 风速」映射换成恒 NaN。
 struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
@@ -232,7 +233,7 @@ int main(int argc, char **argv)
     check(a.value("radialWind").toArray().size() == 2 && !a.value("radialWind").toArray()[0].isNull(), "wind missing");
     check(b.value("radialWind").toArray()[0].isNull() && !b.value("cnr").toArray()[0].isNull(), "missing wind not null");
     check(!a.contains("ranges") && !b.contains("startRange") && !b.contains("rangeStep")
-              && b.value("ranges").toArray() == QJsonArray{0, 15}
+              && b.value("ranges").toArray() == QJsonArray{0, savedBSecondGate}
               && b.value("spectrum").toArray().size() == 2,
           "uniform and non-uniform range axes did not retain their own JSON layout");
 
@@ -247,7 +248,7 @@ int main(int argc, char **argv)
         .value("channels").toArray()[0].toObject();
     const auto mixedHeights = mixed.value("heights").toArray();
     check(!mixed.contains("heightStep") && mixedHeights.size() == 2 && mixedHeights[0].toDouble(-1) == 0
-              && std::abs(mixedHeights[1].toDouble() - 7.5) < 1e-12
+              && mixedHeights[1].toDouble() == savedBSecondGate * 0.5
               && mixed.value("verticalSpeed").toArray()[0].isNull()
               && mixed.value("verticalSpeed").toArray()[1].toDouble() == 2,
           "non-uniform profile height and missing gate were not saved");

@@ -20,6 +20,15 @@ if(MSVC)
 endif()
 add_library(Lidar::FamilyCore ALIAS LidarFamilyCore)
 target_include_directories(LidarFamilyCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+# AcqSaver 是公开模板。只取 RapidJSON 头文件，FamilyModels 独立入口无需加载它。
+include(FetchContent)
+FetchContent_Declare(lidar_rapidjson
+    URL https://codeload.github.com/Tencent/rapidjson/tar.gz/refs/tags/v1.1.0
+    URL_HASH SHA256=bf7ced29704a1e696fbccf2a2b4ea068e7774fa37f6d7dd4039d0787f8bed98e
+    SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(lidar_rapidjson)
+target_include_directories(LidarFamilyCore SYSTEM PUBLIC "${lidar_rapidjson_SOURCE_DIR}/include")
+configure_file("${lidar_rapidjson_SOURCE_DIR}/license.txt" "${CMAKE_BINARY_DIR}/licenses/RapidJSON.txt" COPYONLY)
 target_link_libraries(LidarFamilyCore PUBLIC Lidar::DeviceCore Lidar::FamilyModels OpenMP::OpenMP_CXX Boost::circular_buffer)
 
 option(FAMILYCORE_WITH_TASK_SUPPORT "Build the optional acquisition-task business base" OFF)
