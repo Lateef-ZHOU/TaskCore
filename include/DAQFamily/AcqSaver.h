@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -183,7 +184,8 @@ private:
         out.String(text.data(), static_cast<rapidjson::SizeType>(text.size()));
     }
 
-    static void writeNumber(JsonWriter &out, const double value, const int precision = 6)
+    template<int Precision = 6>
+    static void writeNumber(JsonWriter &out, const double value)
     {
         if (!std::isfinite(value)) {
             out.Null();
@@ -192,15 +194,51 @@ private:
         // 保留标准库有效数字与舍入规则；交给 Writer 的是 JSON 数字。
         std::array<char, 32> buffer;
         const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
-            value == 0.0 ? 0.0 : value, std::chars_format::general, precision);
+            value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
         if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
         out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
     }
 
-    static void writeNumbers(JsonWriter &out, const auto &values, const int precision = 6)
+    // 每个测量值占 12 字节，补位空格属于 JSON 空白，缺测仍是 null。
+    static void writeSample(JsonWriter &out, const double value)
+    {
+        if (!std::isfinite(value)) {
+            constexpr char missing[] = "        null";
+            out.RawValue(missing, sizeof(missing) - 1, rapidjson::kNullType);
+            return;
+        }
+        if (value == 0.0) {
+            constexpr char zero[] = "           0";
+            out.RawValue(zero, sizeof(zero) - 1, rapidjson::kNumberType);
+            return;
+        }
+
+        // 先按六位有效数字舍入成 d.ddddde±NN，再在文本上移位，保留次正规数。
+        std::array<char, 16> scientific;
+        const auto result = std::to_chars(scientific.data(), scientific.data() + scientific.size(),
+            std::abs(value), std::chars_format::scientific, 5);
+        if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
+        const char *sign = scientific.data() + 8;
+        int exponent = 0;
+        (void)std::from_chars(*sign == '+' ? sign + 1 : sign, result.ptr, exponent);
+        exponent -= 5;
+
+        char field[] = " 000000E+000";
+        field[0] = value < 0 ? '-' : ' ';
+        field[1] = scientific[0];
+        std::copy_n(scientific.data() + 2, 5, field + 2);
+        field[8] = exponent < 0 ? '-' : '+';
+        const int magnitude = std::abs(exponent); // binary64 移位后的指数为 -329 到 +303。
+        field[9]  = static_cast<char>('0' + magnitude / 100);
+        field[10] = static_cast<char>('0' + magnitude / 10 % 10);
+        field[11] = static_cast<char>('0' + magnitude % 10);
+        out.RawValue(field, sizeof(field) - 1, rapidjson::kNumberType);
+    }
+
+    static void writeNumbers(JsonWriter &out, const auto &values, const auto writeValue)
     {
         out.StartArray();
-        for (const double value : values) writeNumber(out, value, precision);
+        for (const double value : values) writeValue(out, value);
         out.EndArray();
     }
 
@@ -267,7 +305,7 @@ private:
         }
         else
         {
-            out.Key("ranges"); writeNumbers(out, axisValues<Range>(), std::numeric_limits<double>::max_digits10);
+            out.Key("ranges"); writeNumbers(out, axisValues<Range>(), writeNumber<std::numeric_limits<double>::max_digits10>);
         }
         if constexpr (Frequency::uniform)
         {
@@ -276,7 +314,7 @@ private:
         }
         else
         {
-            out.Key("freqs"); writeNumbers(out, axisValues<Frequency>(), std::numeric_limits<double>::max_digits10);
+            out.Key("freqs"); writeNumbers(out, axisValues<Frequency>(), writeNumber<std::numeric_limits<double>::max_digits10>);
         }
         if constexpr (Wind::uniform)
         {
@@ -285,21 +323,21 @@ private:
         }
         else
         {
-            out.Key("winds"); writeNumbers(out, axisValues<Wind>(), std::numeric_limits<double>::max_digits10);
+            out.Key("winds"); writeNumbers(out, axisValues<Wind>(), writeNumber<std::numeric_limits<double>::max_digits10>);
         }
         out.Key("spectrum");
         out.StartArray();
-        for (int row = 0; row < Range::count; ++row) writeNumbers(out, spectrum.row(row));
+        for (int row = 0; row < Range::count; ++row) writeNumbers(out, spectrum.row(row), writeSample);
         out.EndArray();
-        const auto writeResult = [&](const auto &result) {
-            if (result) writeNumbers(out, *result);
+        const auto writeResult = [&](const auto &result, const auto writeValue) {
+            if (result) writeNumbers(out, *result, writeValue);
             else {
                 out.StartArray();
                 out.EndArray();
             }
         };
-        out.Key("radialWind"); writeResult(channel.radialWind);
-        out.Key("cnr"); writeResult(channel.cnr);
+        out.Key("radialWind"); writeResult(channel.radialWind, writeSample);
+        out.Key("cnr"); writeResult(channel.cnr, writeNumber<>);
         out.EndObject();
     }
 
@@ -323,7 +361,7 @@ private:
         {
             const auto height = [&profile](std::size_t gate) { return profile.position(gate); };
             out.Key("heights"); writeNumbers(out, std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count))
-                | std::views::transform(height), std::numeric_limits<double>::max_digits10);
+                | std::views::transform(height), writeNumber<std::numeric_limits<double>::max_digits10>);
         }
         out.Key("horizontalDirectionDeg"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
             if (!wind) return std::numeric_limits<double>::quiet_NaN();
@@ -331,13 +369,13 @@ private:
             if (from < 0.0) from += 360.0;
             if (from >= 360.0) from -= 360.0;
             return from;
-        }));
+        }), writeSample);
         out.Key("horizontalSpeed"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
             return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
-        }));
+        }), writeSample);
         out.Key("verticalSpeed"); writeNumbers(out, profile.values() | std::views::transform([](const auto &wind) {
             return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
-        }));
+        }), writeSample);
         out.EndObject();
     }
 };

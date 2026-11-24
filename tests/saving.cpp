@@ -1,5 +1,6 @@
 #include "DAQFamily/AcqSaver.h"
 #include "DAQFamily/DAQFrames.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <thread>
@@ -148,7 +149,7 @@ private:
 };
 static_assert(DAQCollectorLike<SavedFrame>);
 
-using SingleBinRange = LinearMapping<0.0, 15.0, 2>;
+using SingleBinRange = LinearMapping<0.0, 15.0, 10>;
 using SingleBinFrequency = LinearMapping<0.0, 1.0, 1>;
 using SingleBinWind = LinearMapping<-1.1625, 0.775, 1>;
 using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency, SingleBinWind>;
@@ -169,7 +170,10 @@ private:
     {
         frameTime_ = at;
         auto values = std::make_unique<SingleBinSpectrum>();
-        (*values)[0] = 123456.5; (*values)[1] = 4;
+        using Limits = std::numeric_limits<double>;
+        const std::array samples{123456.5, 4.0, -39.2029, 999999.75, -0.0,
+            Limits::denorm_min(), Limits::max(), Limits::infinity(), -Limits::infinity(), Limits::quiet_NaN()};
+        std::ranges::copy(samples, values->begin());
         return Frame{makeSavedChannel(std::move(values), "A")};
     }
 };
@@ -268,6 +272,17 @@ int main(int argc, char **argv)
         && singleSaved.value("spectrum").toArray()[1].toArray()[0].toDouble() == 4
         && singleSaved.value("radialWind").isArray() && singleSaved.value("radialWind").toArray().isEmpty()
         && singleSaved.value("cnr").isArray() && singleSaved.value("cnr").toArray().isEmpty(), "single-bin save format differs");
+    const auto singleRows = singleSaved.value("spectrum").toArray();
+    const QJsonArray expectedSamples{123456, 4, -39.2029, 1e6, 0, std::numeric_limits<double>::denorm_min(),
+        1.79769e308, QJsonValue::Null, QJsonValue::Null, QJsonValue::Null};
+    check(singleRows.size() == expectedSamples.size(), "wrong sample count");
+    for (qsizetype i = 0; i < singleRows.size(); ++i)
+        check(singleRows[i].toArray() == QJsonArray{expectedSamples[i]}, "fixed-width sample did not round-trip");
+    QFile singleBytes(singlePath);
+    check(singleBytes.open(QIODevice::ReadOnly), "cannot inspect raw sample widths");
+    check(singleBytes.readAll().contains("\"spectrum\":[[ 123456E+000],[ 400000E-005],[-392029E-004],"
+        "[ 100000E+001],[           0],[ 494066E-329],[ 179769E+303],[        null],[        null],[        null]]"),
+        "sample width, rounding, exponent or alignment differs");
 
     // 风廓线：东风 5 m/s、上升 0.5 m/s → 来向 90°。
     auto filling = std::make_shared<WindProfileFrame<ProfileRange>>(at, 1.0);
@@ -324,7 +339,9 @@ int main(int argc, char **argv)
     check(independent.value("channels") == profile.value("channels"), "direct profile traversal changed saved values");
     QFile exact(root.filePath("released/profile_" + stem + ".json"));
     check(exact.open(QIODevice::ReadOnly), "cannot read exact saved profile");
-    check(exact.readAll().endsWith("\"horizontalDirectionDeg\":[90,0,null,180],\"horizontalSpeed\":[5,3,null,0],\"verticalSpeed\":[0.5,0,null,0]}]}"),
+    check(exact.readAll().endsWith("\"horizontalDirectionDeg\":[ 900000E-004,           0,        null, 180000E-003],"
+          "\"horizontalSpeed\":[ 500000E-005, 300000E-005,        null,           0],"
+          "\"verticalSpeed\":[ 500000E-006,           0,        null,           0]}]}"),
           "profile JSON field order, numeric format or missing/calm values changed");
 
     // 整帧保存也只捕获结果份额；Collector 在调用线程释放后，原数组仍可写出。
@@ -351,6 +368,8 @@ int main(int argc, char **argv)
     check(originalFile.open(QIODevice::ReadOnly) && independentFile.open(QIODevice::ReadOnly), "cannot compare saved frame bytes");
     const auto sessionField = "\"session\":\"" + sessionName.toStdString() + '"';
     auto originalBytes = originalFile.readAll().toStdString();
+    check(originalBytes.find("\"radialWind\":[        null,        null]") != std::string::npos,
+          "missing radial wind samples are not aligned JSON nulls");
     const auto sessionOffset = originalBytes.find(sessionField);
     check(sessionOffset != std::string::npos, "original frame lacks its UTF-8 session field");
     originalBytes.replace(sessionOffset, sessionField.size(), "\"session\":\"released-frame\"");
