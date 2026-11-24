@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -75,17 +76,24 @@ struct JsonNumber : public JsonValue
     }
 };
 
-template<class Elements>
+template<std::size_t N>
 struct JsonArray : public JsonValue
 {
-    explicit JsonArray(Elements enumerate) : elements(std::move(enumerate)) {}
-    Elements elements;
+    explicit JsonArray(std::array<std::shared_ptr<JsonValue>, N> elements = {})
+        : elements_(std::move(elements)) {}
+
     void write(Writer &out) const override
     {
         out.StartArray();
-        elements([&](const JsonValue &element) { element.write(out); });
+        for (const auto &element : elements_) {
+            if (element) element->write(out);
+            else out.Null();
+        }
         out.EndArray();
     }
+
+private:
+    std::array<std::shared_ptr<JsonValue>, N> elements_;
 };
 
 template<class Members>

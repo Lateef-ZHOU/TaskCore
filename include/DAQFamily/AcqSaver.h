@@ -75,9 +75,9 @@ public:
         if (!frame || !frame->parameters.saveRoot) return;
         std::thread([context = frame->parameters, at = frame->frameTime(),
                      channels = frame->channels(), card = std::move(card)] {
-            writeDocument(context, at, &card, AcqJson::JsonArray{[&](const auto &element) {
-                std::apply([&](const auto &...ch) { (element(channelObject(ch)), ...); }, channels);
-            }});
+            std::apply([&](const auto &...ch) {
+                writeDocument(context, at, &card, AcqJson::JsonArray<sizeof...(ch)>{{channelObject(ch)...}});
+            }, channels);
         }).detach();
     }
 
@@ -92,7 +92,7 @@ public:
             return std::array<std::string, sizeof...(ch)>{(ch.name ? ch.name : "")...};
         }, frame->channels());
         std::thread([context = frame->parameters, at = frame->frameTime(), channels = std::move(channels), names = std::move(names)] {
-            writeDocument(context, at, nullptr, AcqJson::JsonArray{[&](const auto &element) {
+            writeDocument(context, at, nullptr, StreamedArray{[&](const auto &element) {
                 std::size_t index = 0;
                 const auto addProfile = [&](const auto &profile) {
                     if (profile) element(profileObject(*profile, index < names.size() ? names[index] : ""));
@@ -180,6 +180,20 @@ private:
     using Number = AcqJson::JsonNumber<6>;
     using Coordinate = AcqJson::JsonNumber<std::numeric_limits<double>::max_digits10>;
 
+    // 保存线程直接遍历大数组和实际存在的风廓线通道。
+    template<class Elements>
+    struct StreamedArray : AcqJson::JsonValue
+    {
+        explicit StreamedArray(Elements enumerate) : elements(std::move(enumerate)) {}
+        Elements elements;
+        void write(AcqJson::Writer &out) const override
+        {
+            out.StartArray();
+            elements([&](const AcqJson::JsonValue &element) { element.write(out); });
+            out.EndArray();
+        }
+    };
+
     // 一个测量值占 12 字节，零和缺测在同一宽度内右对齐。
     struct Sample : public AcqJson::JsonValue
     {
@@ -224,7 +238,7 @@ private:
     template<class Leaf, std::ranges::viewable_range R>
     static auto numberArray(R &&values)
     {
-        return AcqJson::JsonArray{[values = std::views::all(std::forward<R>(values))](const auto &element) {
+        return StreamedArray{[values = std::views::all(std::forward<R>(values))](const auto &element) {
             for (const double value : values) element(Leaf{value});
         }};
     }
@@ -232,7 +246,7 @@ private:
     template<class Leaf>
     static auto resultArray(const auto &result)
     {
-        return AcqJson::JsonArray{[&result](const auto &element) {
+        return StreamedArray{[&result](const auto &element) {
             if (result) {
                 for (const double value : *result) element(Leaf{value});
             }
@@ -240,9 +254,9 @@ private:
     }
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
-    template<class Elements>
+    template<std::derived_from<AcqJson::JsonValue> Channels>
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        const AcqJson::JsonArray<Elements> &channels)
+        const Channels &channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
@@ -291,23 +305,24 @@ private:
     }
 
     template<class Channel>
-    static auto channelObject(const Channel &channel)
+    static std::shared_ptr<AcqJson::JsonValue> channelObject(const Channel &channel)
     {
         using namespace AcqJson;
         using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
         using Range = typename Spectrum::RowAxisType;
-        return JsonObject{[&channel](const auto &field) {
+        auto object = JsonObject{[&channel](const auto &field) {
             field("name", JsonString{channel.name ? channel.name : ""});
             axisFields<Range>(field, "startRange", "rangeStep", "ranges");
             axisFields<typename Spectrum::ColumnAxisType>(field, "startFreq", "freqStep", "freqs");
             axisFields<typename Spectrum::WindType>(field, "startWind", "windStep", "winds");
-            field("spectrum", JsonArray{[&channel](const auto &row) {
+            field("spectrum", StreamedArray{[&channel](const auto &row) {
                 for (int gate = 0; gate < Range::count; ++gate)
                     row(numberArray<Sample>(channel.spectrum->row(gate)));
             }});
             field("radialWind", resultArray<Sample>(channel.radialWind));
             field("cnr", resultArray<Number>(channel.cnr));
         }};
+        return std::make_shared<decltype(object)>(std::move(object));
     }
 
     template<class Range>

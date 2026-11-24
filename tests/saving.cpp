@@ -80,30 +80,32 @@ void checkJsonNodes()
     member.write(out);
     out.EndObject();
     check(saved.str() == R"({"name":"original"})", "object member lost its owned string");
-    std::array<int, 2> samples{1, 2};
-    const JsonString text{"wind"};
-    const JsonNull missing;
-    const std::array<const JsonValue *, 2> mixed{&text, &missing};
-    const JsonDocument document{JsonArray{[&](const auto &element) {
-        static_assert(!std::invocable<decltype(element), const UnrelatedWriter &>);
-        element(JsonObject{[&](const auto &field) {
+    std::weak_ptr<JsonString> observed;
+    {
+        auto text = std::make_shared<JsonString>("draft");
+        observed = text;
+        auto object = JsonObject{[](const auto &field) {
             static_assert(!std::invocable<decltype(field), std::string, const UnrelatedWriter &>);
             static_assert(!std::invocable<decltype(field), std::string, const JsonValue &>);
-            field(std::string("a\0b", 3), JsonArray{[&](const auto &sample) {
-                for (int value : samples) sample(JsonInteger{value});
+            field(std::string("a\0b", 3), JsonArray<2>{{
+                std::make_shared<JsonInteger>(3), std::make_shared<JsonInteger>(2)}});
+            field("owned", JsonObject{[number = std::make_unique<int>(9)](const auto &item) {
+                item("n", JsonInteger{*number});
             }});
-            field("owned", JsonArray{[number = std::make_unique<int>(9)](const auto &item) {
-                item(JsonInteger{*number});
-            }});
-        }});
-        element(JsonBool{false});
-        for (const JsonValue *value : mixed) element(*value);
-        element(JsonObject{[](const auto &) {}});
-        element(JsonArray{[](const auto &) {}});
-    }}};
-    samples[0] = 3;
-    check(serialize(document) == R"([{"a\u0000b":[3,2],"owned":[9]},false,"wind",null,{},[]])",
-          "nested nodes, escaped key or lazy array traversal differs");
+        }};
+        auto emptyObject = JsonObject{[](const auto &) {}};
+        const JsonDocument document{JsonArray<7>{{
+            std::make_shared<decltype(object)>(std::move(object)), std::make_shared<JsonBool>(false),
+            text, std::make_shared<JsonNull>(), nullptr, std::make_shared<decltype(emptyObject)>(emptyObject),
+            std::make_shared<JsonArray<0>>()
+        }}};
+        text->value = "wind";
+        text.reset();
+        check(!observed.expired(), "JSON array did not retain its shared element");
+        check(serialize(document) == R"([{"a\u0000b":[3,2],"owned":{"n":9}},false,"wind",null,null,{},[]])",
+              "heterogeneous JSON array order, nulls, nesting or shared value differs");
+    }
+    check(observed.expired(), "JSON array did not release its shared element");
 }
 
 // 只等待测试自己提交的单个文件成为完整 JSON，不给生产保存器增加排空/回调接口。
