@@ -14,7 +14,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include <QByteArray>
+#include <string>
 #include <span>
 #include <QChar>
 #include <QCoreApplication>
@@ -336,8 +336,12 @@ int main(int argc, char **argv)
     QFile originalFile(framePath);
     QFile independentFile(root.filePath("released-frame/" + AcqSaver::fileStem(at) + ".json"));
     check(originalFile.open(QIODevice::ReadOnly) && independentFile.open(QIODevice::ReadOnly), "cannot compare saved frame bytes");
-    const auto sessionField = QByteArrayLiteral("\"session\":\"") + sessionName.toUtf8() + '"';
-    check(originalFile.readAll().replace(sessionField, "\"session\":\"released-frame\"") == independentFile.readAll(),
+    const auto sessionField = "\"session\":\"" + sessionName.toStdString() + '"';
+    auto originalBytes = originalFile.readAll().toStdString();
+    const auto sessionOffset = originalBytes.find(sessionField);
+    check(sessionOffset != std::string::npos, "original frame lacks its UTF-8 session field");
+    originalBytes.replace(sessionOffset, sessionField.size(), "\"session\":\"released-frame\"");
+    check(originalBytes == independentFile.readAll().toStdString(),
           "frame JSON field order, numeric format or missing values changed");
 
     // 不落盘：saveRoot 为空时入口直接返回。

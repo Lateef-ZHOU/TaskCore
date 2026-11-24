@@ -11,7 +11,6 @@
 #include <type_traits>
 #include <utility>
 #include <ranges>
-#include <QByteArray>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -119,28 +118,34 @@ private:
         }
         void text(const QString &value)
         {
-            QByteArray escaped;
-            const auto utf8 = value.toUtf8();
-            escaped.reserve(utf8.size());
+            const auto utf8 = value.toStdString();
+            std::string escaped;
+            escaped.reserve(utf8.size() + 2);
+            escaped.push_back('"');
             constexpr char hex[] = "0123456789abcdef";
             for (const char byte : utf8) {
                 const auto code = static_cast<unsigned char>(byte);
                 if (byte == '\\' || byte == '"') {
-                    escaped.append('\\');
-                    escaped.append(byte);
+                    escaped.push_back('\\');
+                    escaped.push_back(byte);
                 } else if (code < 0x20) {
                     escaped.append("\\u00");
-                    escaped.append(hex[code >> 4]);
-                    escaped.append(hex[code & 0x0f]);
+                    escaped.push_back(hex[code >> 4]);
+                    escaped.push_back(hex[code & 0x0f]);
                 } else {
-                    escaped.append(byte);
+                    escaped.push_back(byte);
                 }
             }
-            file_.write("\"" + escaped + "\"");
+            escaped.push_back('"');
+            file_.write(escaped.data(), static_cast<qint64>(escaped.size()));
         }
         void number(const double value, const int precision = 6)
         {
-            file_.write(std::isfinite(value) ? QByteArray::number(value, 'g', precision) : QByteArrayLiteral("null"));
+            if (!std::isfinite(value)) {
+                raw("null");
+                return;
+            }
+            raw(QString::number(value, 'g', precision).toStdString().c_str());
         }
         template<class Values>
         void numbers(const Values &values, const int precision = 6)
