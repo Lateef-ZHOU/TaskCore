@@ -8,6 +8,7 @@
 #include <ostream>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 #include <rapidjson/ostreamwrapper.h>
@@ -95,11 +96,13 @@ struct JsonObject : public JsonValue
     void write(Writer &out) const override;
 };
 
-// 对象成员自有键名，借用的值须在成员写出时仍然有效。
+// 对象成员按值持有键名和具体节点。
+template<std::derived_from<JsonValue> Value>
+    requires (!std::is_abstract_v<Value>)
 struct JsonMember
 {
     const std::string key;
-    const JsonValue &value;
+    const Value value;
 
     void write(Writer &out) const
     {
@@ -112,8 +115,10 @@ template<class Members>
 void JsonObject<Members>::write(Writer &out) const
 {
     out.StartObject();
-    members([&](std::string key, const JsonValue &value) {
-        JsonMember{std::move(key), value}.write(out);
+    members([&]<class V>(std::string key, V &&value)
+        requires std::derived_from<std::remove_cvref_t<V>, JsonValue>
+              && std::constructible_from<std::remove_cvref_t<V>, V> {
+        JsonMember{std::move(key), std::forward<V>(value)}.write(out);
     });
     out.EndObject();
 }

@@ -240,8 +240,9 @@ private:
     }
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
+    template<class Elements>
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        const AcqJson::JsonValue &channels)
+        const AcqJson::JsonArray<Elements> &channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());

@@ -52,7 +52,8 @@ concept HasDocumentRoot = requires(T value) { AcqJson::JsonDocument{value}; };
 static_assert(std::is_abstract_v<AcqJson::JsonValue>);
 static_assert(HasDocumentRoot<AcqJson::JsonString> && HasDocumentRoot<AcqJson::JsonNull>);
 static_assert(!HasDocumentRoot<UnrelatedWriter>);
-static_assert(!HasDocumentRoot<AcqJson::JsonMember>);
+static_assert(!HasDocumentRoot<AcqJson::JsonMember<AcqJson::JsonString>>);
+static_assert(std::same_as<decltype(AcqJson::JsonMember<AcqJson::JsonString>::value), const AcqJson::JsonString>);
 
 void checkJsonNodes()
 {
@@ -66,6 +67,19 @@ void checkJsonNodes()
     };
     check(serialize(JsonDocument{JsonInteger{9007199254740993LL}}) == "9007199254740993",
           "integer root lost precision");
+    const auto member = [] {
+        JsonString source{"original"};
+        JsonMember snapshot{"name", source};
+        source.value = "changed";
+        return snapshot;
+    }();
+    std::ostringstream saved;
+    rapidjson::OStreamWrapper stream(saved);
+    Writer out(stream);
+    out.StartObject();
+    member.write(out);
+    out.EndObject();
+    check(saved.str() == R"({"name":"original"})", "object member lost its owned string");
     std::array<int, 2> samples{1, 2};
     const JsonString text{"wind"};
     const JsonNull missing;
@@ -74,8 +88,12 @@ void checkJsonNodes()
         static_assert(!std::invocable<decltype(element), const UnrelatedWriter &>);
         element(JsonObject{[&](const auto &field) {
             static_assert(!std::invocable<decltype(field), std::string, const UnrelatedWriter &>);
+            static_assert(!std::invocable<decltype(field), std::string, const JsonValue &>);
             field(std::string("a\0b", 3), JsonArray{[&](const auto &sample) {
                 for (int value : samples) sample(JsonInteger{value});
+            }});
+            field("owned", JsonArray{[number = std::make_unique<int>(9)](const auto &item) {
+                item(JsonInteger{*number});
             }});
         }});
         element(JsonBool{false});
@@ -84,7 +102,7 @@ void checkJsonNodes()
         element(JsonArray{[](const auto &) {}});
     }}};
     samples[0] = 3;
-    check(serialize(document) == R"([{"a\u0000b":[3,2]},false,"wind",null,{},[]])",
+    check(serialize(document) == R"([{"a\u0000b":[3,2],"owned":[9]},false,"wind",null,{},[]])",
           "nested nodes, escaped key or lazy array traversal differs");
 }
 
