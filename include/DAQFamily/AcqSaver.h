@@ -98,13 +98,6 @@ public:
         }).detach();
     }
 
-    template<MappingLike Range, std::size_t N>
-    static void saveProfile(const std::array<ProfileChannel<Range>, N> &channels,
-                            RxTime at, std::string card, const DAQParameters &context)
-    {
-        std::apply([&](const auto &...ch) { saveProfile(at, std::move(card), context, ch...); }, channels);
-    }
-
 private:
     [[nodiscard]] static std::chrono::local_time<std::chrono::milliseconds> calendarTime(const RxTime at)
     {

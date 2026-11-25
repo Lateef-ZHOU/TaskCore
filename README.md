@@ -324,9 +324,9 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-两个保存入口分别以 `const WindChannel<Range, Frequency, Wind>&` 和 `const ProfileChannel<Range>&` 接收各路通道。型号元组按原顺序展开传入，派生通道直接绑定公共基类引用。`saveWind` 只接收逐路传入的通道。`saveProfile` 还可整组接收同规格的 `std::array<ProfileChannel<Range>, N>`。调用方另传帧时间、设备名和 `DAQParameters`。保存根为空时立即返回；全部风廓线缺失时也不启动任务。启用保存后，后台任务按值持有上下文、通道名和只读结果份额，在写文件时按各通道映射构造 JSON 子对象。
+两个保存入口均逐路传参，分别以 `const WindChannel<Range, Frequency, Wind>&` 和 `const ProfileChannel<Range>&` 接收各路通道。型号元组按原顺序展开传入，派生通道直接绑定公共基类引用。调用方另传帧时间、设备名和 `DAQParameters`。保存根为空时立即返回；全部风廓线缺失时也不启动任务。启用保存后，后台任务按值持有上下文、通道名和只读结果份额，在写文件时按各通道映射构造 JSON 子对象。
 
-验证：`saving_contract` 在编译期核对采集通道逐路传参和风廓线数组入口，在运行时核对缺少原谱时的失败日志，并检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
+验证：`saving_contract` 在编译期核对不同规格通道逐路传参，并验证两个入口均拒绝整组数组，在运行时核对缺少原谱时的失败日志，并检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 
 ## 继承、请求与线程契约
 

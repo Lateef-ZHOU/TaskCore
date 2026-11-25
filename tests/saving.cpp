@@ -239,7 +239,7 @@ concept ProfileInput = requires(T data, RxTime at, const DAQParameters &context)
 using WindInputPair = std::array<SavedAChannel, 2>;
 using ProfileInputPair = std::array<AcqSaver::ProfileChannel<ProfileRange>, 2>;
 static_assert(!WindInput<WindInputPair> && !ProfileInput<WindInputPair>);
-static_assert(ProfileInput<ProfileInputPair> && !WindInput<ProfileInputPair>);
+static_assert(!ProfileInput<ProfileInputPair> && !WindInput<ProfileInputPair>);
 template<class... T>
 concept WindChannels = requires(const T &...ch, RxTime at, const DAQParameters &context) {
     AcqSaver::saveWind(at, "Card", context, ch...);
@@ -367,8 +367,8 @@ int main(int argc, char **argv)
     (*filling)[3] = LinAlg::Vec3::Zeros();
     const std::shared_ptr<const WindProfileFrame<ProfileRange>> frozen = std::move(filling);
     const auto unit = frozen;
-    AcqSaver::saveProfile(std::array{AcqSaver::ProfileChannel<ProfileRange>{"A", {}},
-        AcqSaver::ProfileChannel<ProfileRange>{"B", unit}}, at, "Card", frame->parameters);
+    AcqSaver::saveProfile(at, "Card", frame->parameters,
+        AcqSaver::ProfileChannel<ProfileRange>{"A", {}}, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
     const auto profile = readCompleted(root.filePath(sessionName + "/" + profileFile));
     const auto first = profile.value("channels").toArray()[0].toObject();
     check(profile.value("frame").toObject().value("session").toString() == sessionName
@@ -409,9 +409,9 @@ int main(int argc, char **argv)
         (*result)[3] = LinAlg::Vec3::Zeros();
         const std::weak_ptr<const WindProfileFrame<ProfileRange>> owner = result;
         ProfileRange::reads = 0;
-        auto profileChannels = std::array{AcqSaver::ProfileChannel<ProfileRange>{"B", std::move(result)}};
+        const AcqSaver::ProfileChannel<ProfileRange> channel{"B", std::move(result)};
         check(!owner.expired(), "uniform channel lost the profile before save");
-        AcqSaver::saveProfile(profileChannels, at, "设备 B", profileContext);
+        AcqSaver::saveProfile(at, "设备 B", profileContext, channel);
         check(ProfileRange::reads == 0, "profile JSON was prepared on the caller thread");
     }
     const auto independent = readCompleted(root.filePath("released/" + profileFile));
@@ -467,8 +467,7 @@ int main(int argc, char **argv)
     ProfileRange::reads = 0;
     std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", disabled, ch...); },
                frame->channels());
-    AcqSaver::saveProfile(std::array{AcqSaver::ProfileChannel<ProfileRange>{"B", unit}},
-        at, "Card", disabled);
+    AcqSaver::saveProfile(at, "Card", disabled, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
     check(ProfileRange::reads == 0, "disabled save prepared profile JSON");
 
     // 字符串字段往返保留全部 JSON 控制字符、引号、反斜杠和 UTF-8；不改变普通帧格式。
@@ -517,8 +516,7 @@ int main(int argc, char **argv)
     check(QDir().mkpath(occupiedPath), "cannot create filename obstacle");
     const DAQParameters occupied(TestKey(), 1, std::nullopt, saveRoot, "occupied", true);
     const auto fileFailure = captureSaveError([&] {
-        AcqSaver::saveProfile(std::array{AcqSaver::ProfileChannel<ProfileRange>{"A", unit}},
-            at, "Card", occupied);
+        AcqSaver::saveProfile(at, "Card", occupied, AcqSaver::ProfileChannel<ProfileRange>{"A", unit});
     });
     check(fileFailure == "Cannot save acquisition file: " + occupiedPath.toStdString() + "\n",
           "file save failure did not report the target path");
