@@ -324,7 +324,7 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-两个入口分别接收 `std::array<WindChannel, N>` 和 `std::array<ProfileChannel, N>`，其余参数依次是帧时间、设备名和 `DAQParameters`（目录、会话、朝向、同步标志、累积时间）。官邸用 `channelArray` 将不同静态网格的结果装入同一个数组，每项按原网格写出。数组独立持有名称及只读结果份额。保存根为空时直接返回，全部风廓线缺失时跳过风廓线文件。
+两个入口分别接收 `std::array<WindChannel, N>` 和 `std::array<ProfileChannel, N>`，其余参数依次是帧时间、设备名和 `DAQParameters`（目录、会话、朝向、同步标志、累积时间）。官邸用 `channelArray` 构造各通道的 `JsonObject<N>` 并装入同一个数组。保存线程直接写这些子对象。谱行、风速、CNR 及风廓线字段持有原帧的只读份额，逐值读取发生在写文件时。保存根为空时直接返回，全部风廓线缺失时跳过风廓线文件。
 
 验证：`saving_contract` 编译期检查两种通道数组的入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 

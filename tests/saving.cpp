@@ -293,10 +293,12 @@ int main(int argc, char **argv)
     const DAQParameters mixedContext(TestKey(), 1, std::nullopt, saveRoot, "mixed-profile", true);
     auto mixedResult = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
     (*mixedResult)[1] = LinAlg::Vec3(1, 0, 2);
-    AcqSaver::saveProfile(std::array{
+    const std::weak_ptr<const WindProfileFrame<SavedBRange>> mixedOwner = mixedResult;
+    auto mixedChannels = std::array{
         AcqSaver::ProfileChannel{AcqSaver::ProfileChannel::Data<SavedARange>{"A", {}}},
-        AcqSaver::ProfileChannel{AcqSaver::ProfileChannel::Data<SavedBRange>{"mixed-profile-result", std::move(mixedResult)}}},
-        at, "Card", mixedContext);
+        AcqSaver::ProfileChannel{AcqSaver::ProfileChannel::Data<SavedBRange>{"mixed-profile-result", std::move(mixedResult)}}};
+    check(!mixedOwner.expired(), "non-uniform JSON fields lost the profile before save");
+    AcqSaver::saveProfile(std::move(mixedChannels), at, "Card", mixedContext);
     const auto mixed = readCompleted(root.filePath("mixed-profile/profile_" + stem + ".json"))
         .value("channels").toArray()[0].toObject();
     const auto mixedHeights = mixed.value("heights").toArray();
@@ -365,9 +367,11 @@ int main(int argc, char **argv)
     (*result)[0] = LinAlg::Vec3(-5, 0, 0.5);
     (*result)[1] = LinAlg::Vec3(0, -3, 0);
     (*result)[3] = LinAlg::Vec3::Zeros();
-    std::shared_ptr<const WindProfileFrame<ProfileRange>> onlyResult = std::move(result);
-    AcqSaver::saveProfile(std::array{AcqSaver::ProfileChannel{
-        AcqSaver::ProfileChannel::Data<ProfileRange>{"B", std::move(onlyResult)}}}, at, "设备 B", profileContext);
+    const std::weak_ptr<const WindProfileFrame<ProfileRange>> owner = result;
+    auto profileChannels = std::array{AcqSaver::ProfileChannel{
+        AcqSaver::ProfileChannel::Data<ProfileRange>{"B", std::move(result)}}};
+    check(!owner.expired(), "uniform JSON fields lost the profile before save");
+    AcqSaver::saveProfile(std::move(profileChannels), at, "设备 B", profileContext);
     const auto independent = readCompleted(root.filePath("released/profile_" + stem + ".json"));
     const auto independentInfo = independent.value("frame").toObject();
     check(independentInfo.size() == 7 && independentInfo.value("card").toString() == QStringLiteral("设备 B")

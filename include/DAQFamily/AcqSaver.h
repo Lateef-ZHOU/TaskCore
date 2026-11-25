@@ -7,7 +7,6 @@
 #include <iostream>
 #include <syncstream>
 #include <format>
-#include <functional>
 #include <system_error>
 #include <concepts>
 #include <cstddef>
@@ -39,21 +38,9 @@
 // ============================================================
 class AcqSaver
 {
-    // 回调按值持有对应静态规格的结果，数值数组通过原只读份额保活。
-    class ChannelValue : public AcqJson::JsonValue
-    {
-    public:
-        [[nodiscard]] explicit operator bool() const noexcept { return bool(encode_); }
-        [[nodiscard]] bool write(AcqJson::Writer &out) const final { return encode_ && encode_(out); }
-
-    protected:
-        std::function<bool(AcqJson::Writer &)> encode_;
-    };
-
 public:
-    class WindChannel final : public ChannelValue
+    struct WindChannel final
     {
-    public:
         template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
         struct Data
         {
@@ -66,17 +53,14 @@ public:
         };
 
         template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-        explicit WindChannel(Data<Range, Frequency, Wind> data)
-        {
-            encode_ = [data = std::move(data)](AcqJson::Writer &out) {
-                return data.spectrum && channelObject(data).write(out);
-            };
-        }
+        explicit WindChannel(const Data<Range, Frequency, Wind> &data)
+            : object(data.spectrum ? channelObject(data) : nullptr) {}
+
+        std::shared_ptr<const AcqJson::JsonValue> object;
     };
 
-    class ProfileChannel final : public ChannelValue
+    struct ProfileChannel final
     {
-    public:
         template<MappingLike Range>
         struct Data
         {
@@ -86,11 +70,10 @@ public:
         };
 
         template<MappingLike Range>
-        explicit ProfileChannel(Data<Range> data)
-        {
-            if (data.profile)
-                encode_ = [data = std::move(data)](AcqJson::Writer &out) { return profileObject(data).write(out); };
-        }
+        explicit ProfileChannel(const Data<Range> &data)
+            : object(data.profile ? profileObject(data) : nullptr) {}
+
+        std::shared_ptr<const AcqJson::JsonValue> object;
     };
 
     // 官邸的一个元组可包含不同规格，保存数组中各项保持原顺序和对应的写法。
@@ -128,7 +111,7 @@ public:
     template<std::size_t N>
     static void saveProfile(std::array<ProfileChannel, N> channels, RxTime at, std::string card, const DAQParameters &context)
     {
-        if (context.saveRoot && std::ranges::any_of(channels, [](const auto &channel) { return bool(channel); }))
+        if (context.saveRoot && std::ranges::any_of(channels, [](const auto &channel) { return bool(channel.object); }))
             saveChannels(std::move(channels), at, std::move(card), context, "profile_");
     }
 
@@ -139,8 +122,13 @@ private:
     {
         std::thread([channels = std::move(channels), at, card = std::move(card), context, prefix] {
             writeDocument(context, at, card, prefix, StreamedArray{[&](const auto &element) {
-                for (const auto &channel : channels)
-                    if (channel && !element(channel)) return false;
+                for (const auto &channel : channels) {
+                    if (channel.object) {
+                        if (!element(*channel.object)) return false;
+                    } else if constexpr (std::same_as<Channel, WindChannel>) {
+                        return false; // 原谱缺失时整份保存失败；缺失的风廓线通道可跳过。
+                    }
+                }
                 return true;
             }});
         }).detach();
@@ -302,7 +290,7 @@ private:
     static auto objectFromFields(std::array<AcqJson::JsonMember, Counts> &&...groups)
     {
         return std::apply([](auto &&...members) {
-            return AcqJson::JsonObject{std::array{std::move(members)...}};
+            return std::make_shared<const AcqJson::JsonObject<sizeof...(members)>>(std::array{std::move(members)...});
         }, std::tuple_cat(std::move(groups)...));
     }
 
@@ -343,17 +331,20 @@ private:
     static auto profileObject(const ProfileChannel::Data<Range> &channel)
     {
         using namespace AcqJson;
-        const auto &profile = *channel.profile;
-        auto height = [&profile] {
+        const auto &profile = channel.profile;
+        const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+        auto height = [&] {
             if constexpr (Range::uniform) {
-                return std::array{field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
+                return std::array{field("startHeight", Number{profile->start()}), field("heightStep", Number{profile->step()})};
             } else {
-                const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
-                auto heights = indices | std::views::transform([&profile](std::size_t gate) { return profile.position(gate); });
+                auto heights = gates | std::views::transform([profile](std::size_t gate) { return profile->position(gate); });
                 return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
             }
         }();
-        const auto winds = profile.values();
+        // 字段可随文档交给后台线程，各视图按值持有风廓线的只读份额。
+        const auto winds = gates | std::views::transform([profile](std::size_t gate) -> const auto & {
+            return (*profile)[gate];
+        });
         return objectFromFields(
             std::array{field("name", JsonString{channel.name})}, std::move(height),
             std::array{
