@@ -4,6 +4,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -27,8 +28,14 @@ std::string readFile(const fs::path &path)
 void run(const fs::path &directory)
 {
     struct FailingValue final : JsonValue {
+        explicit FailingValue(const std::optional<int> &sample) : reading(sample) {}
+        const std::optional<int> &reading;
         void write(Writer &out) const override
         {
+            if (reading) {
+                out.Int(*reading);
+                return;
+            }
             out.StartArray();
             out.Int(17);
             throw std::system_error(std::make_error_code(std::errc::io_error));
@@ -37,8 +44,8 @@ void run(const fs::path &directory)
     const fs::path name(u8"测量.json");
     const auto target = directory / name;
     { std::ofstream(target, std::ios::binary) << "previous longer contents"; }
-    auto member = std::make_shared<JsonMember>("sample", std::make_unique<FailingValue>());
-    JsonDocument<1> document{{member}};
+    std::optional<int> reading;
+    JsonDocument<1> document{{JsonMember{"sample", std::make_unique<FailingValue>(reading)}}};
     try {
         document.save(target);
         throw std::runtime_error("interrupted document reported success");
@@ -48,12 +55,12 @@ void run(const fs::path &directory)
     const auto partial = directory / "partial.json";
     fs::rename(target, partial);
     check(readFile(partial) == R"({"sample":[17)", "interrupted save did not retain its prefix");
-    member->value = std::make_unique<JsonInteger>(34);
+    reading = 34;
     document.save(target);
     const auto completed = directory / "completed.json";
     fs::rename(target, completed);
     check(readFile(completed) == R"({"sample":34})", "retry did not write a complete document");
-    member->value = std::make_unique<JsonInteger>(56);
+    reading = 56;
     document.save(partial);
     check(readFile(partial) == R"({"sample":56})" && readFile(completed) == R"({"sample":34})",
           "later save did not use the new path");

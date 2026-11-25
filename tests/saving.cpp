@@ -68,29 +68,23 @@ void checkJsonNodes()
           "integer root lost precision");
     auto source = std::make_unique<JsonString>("original");
     const auto *address = source.get();
-    auto member = std::make_shared<JsonMember>("name", std::move(source));
-    check(!source && member->value.get() == address, "member did not take ownership of the original node");
-    const std::weak_ptr<JsonMember> retained = member;
-    {
-        const JsonObject<1> second{{member}};
-        {
-            const JsonObject<3> first{{member, nullptr, std::make_shared<JsonMember>("missing", nullptr)}};
-            member.reset();
-            check(serialize(first) == R"({"name":"original","missing":null})", "absent member or null field differs");
-        }
-        check(!retained.expired() && serialize(second) == R"({"name":"original"})", "second object lost its shared member");
-    }
-    check(retained.expired(), "last object did not release its member");
+    JsonMember member{"name", std::move(source)};
+    check(!source && member.value.get() == address, "member did not take ownership of the original node");
+    const JsonObject<3> fields{{std::move(member), JsonMember{"omitted", nullptr},
+                                JsonMember{"missing", std::make_unique<JsonNull>()}}};
+    check(!member.value && serialize(fields) == R"({"name":"original","missing":null})",
+          "object did not own its members, omit the absent value or preserve explicit null");
+    check(serialize(JsonObject<1>{{JsonMember{"omitted", nullptr}}}) == "{}", "empty field emitted a key");
     std::weak_ptr<JsonString> observed;
     {
         auto text = std::make_shared<JsonString>("draft");
         observed = text;
         auto numbers = std::make_unique<JsonArray<2>>(std::array<std::shared_ptr<JsonValue>, 2>{
             std::make_shared<JsonInteger>(3), std::make_shared<JsonInteger>(2)});
-        auto nested = std::make_unique<JsonObject<1>>(std::array{std::make_shared<JsonMember>("n", std::make_unique<JsonInteger>(9))});
+        auto nested = std::make_unique<JsonObject<1>>(std::array{JsonMember{"n", std::make_unique<JsonInteger>(9)}});
         auto object = std::make_shared<JsonObject<2>>(std::array{
-            std::make_shared<JsonMember>(std::string("a\0b", 3), std::move(numbers)),
-            std::make_shared<JsonMember>("owned", std::move(nested))
+            JsonMember{std::string("a\0b", 3), std::move(numbers)},
+            JsonMember{"owned", std::move(nested)}
         });
         const JsonArray<7> array{{
             std::move(object), std::make_shared<JsonBool>(false),

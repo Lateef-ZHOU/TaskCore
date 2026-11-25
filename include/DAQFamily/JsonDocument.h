@@ -76,36 +76,34 @@ private:
     std::array<std::shared_ptr<JsonValue>, N> elements_;
 };
 
-struct JsonMember
+struct JsonMember final
 {
     const std::string key;
     std::unique_ptr<JsonValue> value;
 
     void write(Writer &out) const
     {
+        if (!value) return;
         out.Key(key.data(), textLength(key));
-        if (value) value->write(out);
-        else out.Null();
+        value->write(out);
     }
 };
 
 template<std::size_t N>
 struct JsonObject : public JsonValue
 {
-    explicit JsonObject(std::array<std::shared_ptr<JsonMember>, N> members = {})
+    explicit JsonObject(std::array<JsonMember, N> &&members = {})
         : members_(std::move(members)) {}
 
     void write(Writer &out) const override
     {
         out.StartObject();
-        for (const auto &member : members_) {
-            if (member) member->write(out);
-        }
+        for (const auto &member : members_) member.write(out);
         out.EndObject();
     }
 
 private:
-    std::array<std::shared_ptr<JsonMember>, N> members_;
+    std::array<JsonMember, N> members_;
 };
 
 // 直接覆盖最终文件。写出中断时，该路径保留已经写入的内容。

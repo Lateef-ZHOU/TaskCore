@@ -208,9 +208,9 @@ private:
     };
 
     template<std::derived_from<AcqJson::JsonValue> Value>
-    static std::shared_ptr<AcqJson::JsonMember> field(std::string key, Value value)
+    static AcqJson::JsonMember field(std::string key, Value value)
     {
-        return std::make_shared<AcqJson::JsonMember>(std::move(key), std::make_unique<Value>(std::move(value)));
+        return {std::move(key), std::make_unique<Value>(std::move(value))};
     }
 
     static std::string utf8Path(const std::filesystem::path &path)
@@ -230,13 +230,11 @@ private:
         auto metadata = JsonObject<7>{{
             field("session", JsonString{context.sessionDir}),
             field("frameTime", JsonString{timeStem(at)}),
-            std::make_shared<JsonMember>("azimuthDeg",
-                context.pose ? std::make_unique<Number>(context.pose->azimuth()) : nullptr),
-            std::make_shared<JsonMember>("elevationDeg",
-                context.pose ? std::make_unique<Number>(context.pose->elevation()) : nullptr),
+            context.pose ? field("azimuthDeg", Number{context.pose->azimuth()}) : field("azimuthDeg", JsonNull{}),
+            context.pose ? field("elevationDeg", Number{context.pose->elevation()}) : field("elevationDeg", JsonNull{}),
             field("sync", JsonBool{context.sync}),
             field("accumSec", Number{static_cast<double>(context.accumSec)}),
-            card ? field("card", JsonString{*card}) : nullptr
+            JsonMember{"card", card ? std::make_unique<JsonString>(*card) : nullptr}
         }};
         const auto directory = *context.saveRoot / session;
         const auto target = directory / filename;
@@ -266,7 +264,7 @@ private:
     }
 
     template<MappingLike Axis>
-    static std::array<std::shared_ptr<AcqJson::JsonMember>, 2> axisFields(
+    static std::array<AcqJson::JsonMember, 2> axisFields(
         const char *startKey, const char *stepKey, const char *pointsKey)
     {
         if constexpr (Axis::uniform) {
@@ -274,7 +272,7 @@ private:
         } else {
             const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
             auto points = indices | std::views::transform([](std::size_t i) { return Axis::at(i); });
-            return {field(pointsKey, numberArray<Coordinate>(std::move(points))), nullptr};
+            return {field(pointsKey, numberArray<Coordinate>(std::move(points)))};
         }
     }
 
@@ -284,12 +282,13 @@ private:
         using namespace AcqJson;
         using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
         using Range = typename Spectrum::RowAxisType;
-        const auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
-        const auto frequency = axisFields<typename Spectrum::ColumnAxisType>("startFreq", "freqStep", "freqs");
-        const auto wind = axisFields<typename Spectrum::WindType>("startWind", "windStep", "winds");
+        auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
+        auto frequency = axisFields<typename Spectrum::ColumnAxisType>("startFreq", "freqStep", "freqs");
+        auto wind = axisFields<typename Spectrum::WindType>("startWind", "windStep", "winds");
         return std::make_shared<JsonObject<10>>(std::array{
             field("name", JsonString{channel.name ? channel.name : ""}),
-            range[0], range[1], frequency[0], frequency[1], wind[0], wind[1],
+            std::move(range[0]), std::move(range[1]), std::move(frequency[0]), std::move(frequency[1]),
+            std::move(wind[0]), std::move(wind[1]),
             field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
                 for (int gate = 0; gate < Range::count; ++gate)
                     row(numberArray<Sample>(spectrum->row(gate)));
@@ -303,15 +302,15 @@ private:
     static auto profileObject(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &profile, std::string name)
     {
         using namespace AcqJson;
-        std::shared_ptr<JsonMember> height, step;
-        if constexpr (Range::uniform) {
-            height = field("startHeight", Number{profile.start()});
-            step = field("heightStep", Number{profile.step()});
-        } else {
-            const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
-            height = field("heights", numberArray<Coordinate>(indices | std::views::transform(
-                [&profile](std::size_t gate) { return profile.position(gate); })));
-        }
+        auto [height, step] = [&profile]() -> std::array<JsonMember, 2> {
+            if constexpr (Range::uniform) {
+                return {field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
+            } else {
+                const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+                auto heights = indices | std::views::transform([&profile](std::size_t gate) { return profile.position(gate); });
+                return {field("heights", numberArray<Coordinate>(std::move(heights)))};
+            }
+        }();
         const auto winds = profile.values();
         return JsonObject<6>{{
             field("name", JsonString{std::move(name)}), std::move(height), std::move(step),

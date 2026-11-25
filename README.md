@@ -304,7 +304,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。正常写完后关闭文件并检查流状态，异常退出时由局部文件流的析构函数关闭文件。Writer 由文档在本次写出期间持有。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
 
-`JsonMember` 持有字段名，用 `std::unique_ptr<JsonValue>` 独占值节点。`JsonObject<N>` 按数组顺序写出所持有的 `std::shared_ptr<JsonMember>`，同一个成员可以在多个对象中使用。空成员槽省略该字段，有键而值指针为空时写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧保留 `azimuthDeg` 和 `elevationDeg` 两个键。`JsonArray<N>` 按顺序写出 N 个共享值节点，空槽占一项并写为 `null`。
+`JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 持有字段名，并以 `std::unique_ptr<JsonValue>` 独占多态值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
 
 采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
