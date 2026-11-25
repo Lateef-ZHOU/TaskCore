@@ -238,7 +238,7 @@ concept ProfileInput = requires(T data, RxTime at, const DAQParameters &context)
 };
 using WindInputPair = std::array<SavedAChannel, 2>;
 using ProfileInputPair = std::array<AcqSaver::ProfileChannel<ProfileRange>, 2>;
-static_assert(WindInput<WindInputPair> && !ProfileInput<WindInputPair>);
+static_assert(!WindInput<WindInputPair> && !ProfileInput<WindInputPair>);
 static_assert(ProfileInput<ProfileInputPair> && !WindInput<ProfileInputPair>);
 template<class... T>
 concept WindChannels = requires(const T &...ch, RxTime at, const DAQParameters &context) {
@@ -490,7 +490,7 @@ int main(int argc, char **argv)
     // 直接传入的通道缺少原谱时沿用写出失败日志。
     const DAQParameters incomplete(TestKey(), 1, std::nullopt, saveRoot, "incomplete", false);
     const auto incompleteFailure = captureSaveError([&] {
-        AcqSaver::saveWind(std::array{SavedAChannel{}}, at, "Card", incomplete);
+        AcqSaver::saveWind(at, "Card", incomplete, SavedAChannel{});
     });
     check(incompleteFailure == "Cannot save acquisition file: " + root.filePath("incomplete/" + frameFile).toStdString() + "\n",
           "missing source spectrum did not report a save failure");

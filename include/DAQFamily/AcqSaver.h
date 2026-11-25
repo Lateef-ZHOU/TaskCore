@@ -84,13 +84,6 @@ public:
         }).detach();
     }
 
-    template<MappingLike Range, MappingLike Frequency, MappingLike Wind, std::size_t N>
-    static void saveWind(const std::array<WindChannel<Range, Frequency, Wind>, N> &channels,
-                         RxTime at, std::string card, const DAQParameters &context)
-    {
-        std::apply([&](const auto &...ch) { saveWind(at, std::move(card), context, ch...); }, channels);
-    }
-
     template<MappingLike... Range>
     static void saveProfile(RxTime at, std::string card, const DAQParameters &context,
                             const ProfileChannel<Range> &...channels)

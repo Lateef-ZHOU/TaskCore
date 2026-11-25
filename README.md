@@ -312,7 +312,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 通道 JSON 对象的成员数由映射类型在编译期推导。均匀轴贡献起点和步长两个成员，非均匀轴贡献一个坐标数组成员。采集通道合计 7～10 个成员，风廓线通道合计 5 或 6 个。
 
-采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
+采集帧 JSON 的 `channels` 数组按传入顺序写入，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
 保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 通过 `OStreamWrapper` 向 `std::ofstream` 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
 
@@ -324,9 +324,9 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-两个保存入口分别以 `const WindChannel<Range, Frequency, Wind>&` 和 `const ProfileChannel<Range>&` 接收各路通道。型号元组按原顺序展开传入，派生通道直接绑定公共基类引用。同规格通道也可整组传入相应公共类型的 `std::array`。调用方另传帧时间、设备名和 `DAQParameters`。保存根为空时立即返回；全部风廓线缺失时也不启动任务。启用保存后，后台任务按值持有上下文、通道名和只读结果份额，在写文件时按各通道映射构造 JSON 子对象。
+两个保存入口分别以 `const WindChannel<Range, Frequency, Wind>&` 和 `const ProfileChannel<Range>&` 接收各路通道。型号元组按原顺序展开传入，派生通道直接绑定公共基类引用。`saveWind` 只接收逐路传入的通道。`saveProfile` 还可整组接收同规格的 `std::array<ProfileChannel<Range>, N>`。调用方另传帧时间、设备名和 `DAQParameters`。保存根为空时立即返回；全部风廓线缺失时也不启动任务。启用保存后，后台任务按值持有上下文、通道名和只读结果份额，在写文件时按各通道映射构造 JSON 子对象。
 
-验证：`saving_contract` 编译期检查两种通道数组的入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
+验证：`saving_contract` 在编译期核对采集通道逐路传参和风廓线数组入口，在运行时核对缺少原谱时的失败日志，并检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 
 ## 继承、请求与线程契约
 
