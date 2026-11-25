@@ -45,7 +45,7 @@ void run(const fs::path &directory)
     const auto target = directory / name;
     { std::ofstream(target, std::ios::binary) << "previous longer contents"; }
     std::optional<int> reading;
-    JsonDocument<1> document{{JsonMember{"sample", std::make_unique<FailingValue>(reading)}}};
+    const JsonDocument<1> document{{JsonMember{"sample", std::make_unique<FailingValue>(reading)}}};
     try {
         document.save(target);
         throw std::runtime_error("interrupted document reported success");

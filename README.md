@@ -302,7 +302,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。正常写完后关闭文件并检查流状态，异常退出时由局部文件流的析构函数关闭文件。Writer 由文档在本次写出期间持有。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `write(Writer&) const`。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。正常写完后关闭文件并检查流状态，异常退出时由局部文件流的析构函数关闭文件。每次调用 `save` 都就地构造局部 Writer。它借用本次输出流，在关闭文件前析构。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
 
 `JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 持有字段名，并以 `std::unique_ptr<JsonValue>` 独占多态值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
 

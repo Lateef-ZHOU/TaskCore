@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -118,7 +117,7 @@ public:
     JsonDocument(JsonDocument &&) = delete;
     JsonDocument &operator=(JsonDocument &&) = delete;
 
-    void save(const std::filesystem::path &path)
+    void save(const std::filesystem::path &path) const
     {
         errno = 0;
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -129,21 +128,17 @@ public:
             else if (!ec) ec = std::make_error_code(std::io_errc::stream);
             throw std::filesystem::filesystem_error("open", path, ec);
         }
-        rapidjson::OStreamWrapper stream(file);
-        try {
-            JsonObject<N>::write(writer_.emplace(stream));
-        } catch (...) {
-            writer_.reset();
-            throw;
+        {
+            rapidjson::OStreamWrapper stream(file);
+            Writer writer(stream);
+            JsonObject<N>::write(writer);
         }
-        writer_.reset();
         file.close();
         if (!file) throw std::ios_base::failure("write");
     }
 
 private:
     using JsonObject<N>::write;
-    std::optional<Writer> writer_;
 };
 
 } // namespace AcqJson
