@@ -297,16 +297,25 @@ private:
             std::osyncstream(std::cerr) << "Cannot save acquisition file: " << utf8Path(target) << std::endl;
     }
 
+    // 每组只构造实际存在的成员；各组的长度在编译期相加。
+    template<std::size_t... Counts>
+    static auto objectFromFields(std::array<AcqJson::JsonMember, Counts> &&...groups)
+    {
+        return std::apply([](auto &&...members) {
+            return AcqJson::JsonObject{std::array{std::move(members)...}};
+        }, std::tuple_cat(std::move(groups)...));
+    }
+
     template<MappingLike Axis>
-    static std::array<AcqJson::JsonMember, 2> axisFields(
+    static auto axisFields(
         const char *startKey, const char *stepKey, const char *pointsKey)
     {
         if constexpr (Axis::uniform) {
-            return {field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
+            return std::array{field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
         } else {
             const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
             auto points = indices | std::views::transform([](std::size_t i) { return Axis::at(i); });
-            return {field(pointsKey, numberArray<Coordinate>(std::move(points)))};
+            return std::array{field(pointsKey, numberArray<Coordinate>(std::move(points)))};
         }
     }
 
@@ -314,21 +323,20 @@ private:
     static auto channelObject(const WindChannel::Data<Range, Frequency, Wind> &channel)
     {
         using namespace AcqJson;
-        auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
-        auto frequency = axisFields<Frequency>("startFreq", "freqStep", "freqs");
-        auto wind = axisFields<Wind>("startWind", "windStep", "winds");
-        return JsonObject<10>{{
-            field("name", JsonString{channel.name}),
-            std::move(range[0]), std::move(range[1]), std::move(frequency[0]), std::move(frequency[1]),
-            std::move(wind[0]), std::move(wind[1]),
-            field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
-                for (int gate = 0; gate < Range::count; ++gate)
-                    if (!row(numberArray<Sample>(spectrum->row(gate)))) return false;
-                return true;
-            }}),
-            field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
-            field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})
-        }};
+        return objectFromFields(
+            std::array{field("name", JsonString{channel.name})},
+            axisFields<Range>("startRange", "rangeStep", "ranges"),
+            axisFields<Frequency>("startFreq", "freqStep", "freqs"),
+            axisFields<Wind>("startWind", "windStep", "winds"),
+            std::array{
+                field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
+                    for (int gate = 0; gate < Range::count; ++gate)
+                        if (!row(numberArray<Sample>(spectrum->row(gate)))) return false;
+                    return true;
+                }}),
+                field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
+                field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})
+            });
     }
 
     template<MappingLike Range>
@@ -336,31 +344,32 @@ private:
     {
         using namespace AcqJson;
         const auto &profile = *channel.profile;
-        auto [height, step] = [&profile]() -> std::array<JsonMember, 2> {
+        auto height = [&profile] {
             if constexpr (Range::uniform) {
-                return {field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
+                return std::array{field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
             } else {
                 const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
                 auto heights = indices | std::views::transform([&profile](std::size_t gate) { return profile.position(gate); });
-                return {field("heights", numberArray<Coordinate>(std::move(heights)))};
+                return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
             }
         }();
         const auto winds = profile.values();
-        return JsonObject<6>{{
-            field("name", JsonString{channel.name}), std::move(height), std::move(step),
-            field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                if (!wind) return std::numeric_limits<double>::quiet_NaN();
-                double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
-                if (from < 0.0) from += 360.0;
-                if (from >= 360.0) from -= 360.0;
-                return from;
-            }))),
-            field("horizontalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
-            }))),
-            field("verticalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
-            })))
-        }};
+        return objectFromFields(
+            std::array{field("name", JsonString{channel.name})}, std::move(height),
+            std::array{
+                field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                    if (!wind) return std::numeric_limits<double>::quiet_NaN();
+                    double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
+                    if (from < 0.0) from += 360.0;
+                    if (from >= 360.0) from -= 360.0;
+                    return from;
+                }))),
+                field("horizontalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                    return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
+                }))),
+                field("verticalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
+                    return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
+                })))
+            });
     }
 };

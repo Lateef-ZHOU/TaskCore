@@ -310,6 +310,8 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 `JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 持有字段名，并以 `std::unique_ptr<JsonValue>` 独占多态值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。两种文件均在 `frame.card` 写入调用方提供的设备名。朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
 
+通道 JSON 对象的成员数由映射类型在编译期推导。均匀轴贡献起点和步长两个成员，非均匀轴贡献一个坐标数组成员。采集通道合计 7～10 个成员，风廓线通道合计 5 或 6 个。
+
 采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
 保存接口使用 UTF-8 的 `std::string`，目录和文件名用 `std::filesystem::path` 拼接。RapidJSON Writer 通过 `OStreamWrapper` 向 `std::ofstream` 逐行输出功率谱，负责对象、数组和字符串转义。功率谱、径向风和风廓线的三个测量数组（水平风向、水平风速、垂直风速）每个元素占 12 个 ASCII 字节，逗号另计。非零有限值按标准库规则舍入到六位有效数字，写成六位整数尾数、大写 `E`、指数符号和三位指数。正数前留一个空格，负数写负号。正负零统一写 `0`，缺测或非有限值写 `null`，两者都用前导空格右对齐。例如下面四项依次表示 5、−0.5、零和缺测，可直接用标准 JSON 解析器读取。
