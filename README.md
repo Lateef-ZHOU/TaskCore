@@ -302,9 +302,9 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 `AcqSaver::ProfileChannel<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
 
-两个保存入口在独立线程中逐段写 JSON。`saveWind` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveProfile` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
+两个保存入口在独立线程中逐段写 JSON。`saveWind` 每帧写 `<保存根>/<设备_会话时间>/wind_<帧时间>.json`，`saveProfile` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
 
-任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
+任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。任务与设备页测试均以设备标识加本地开始时间组成目录名，例如 `Cdl510K_20261126_092000`。目录名写入 `frame.session`。文件名取本地帧时间，精确到毫秒，例如 `wind_20261126_092005_007.json` 和 `profile_20261126_092005_007.json`。JSON 的 `frame.frameTime` 为 `2026-11-26 09:20:05.007`。跨午夜仍沿用本轮的会话目录。
 
 保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `bool write(Writer&) const`。对象和数组遇到首个写出失败的子节点就返回 `false`，后续兄弟节点不再写入。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。`save` 返回 `bool`。打开失败、节点写出失败或关闭后流状态出错均返回 `false`，成功返回 `true`。每次调用 `save` 都就地构造局部 Writer。它借用本次输出流，在关闭文件前析构。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
 

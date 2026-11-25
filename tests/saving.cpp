@@ -272,14 +272,17 @@ int main(int argc, char **argv)
     const auto midnight = current_zone()->to_sys(local_days{year{2026}/November/21});
     const auto sessionTime = midnight - milliseconds{1};
     const RxTime at = midnight + milliseconds{7} + microseconds{999};
-    const auto stem = QString::fromStdString(AcqSaver::fileStem(at));
-    const QString sessionName = QStringLiteral("20261120_235959_采集 会话+%");
-    const auto session = AcqSaver::sessionDir(sessionTime, "采集 会话+%");
-    check(session == sessionName.toStdString(), "session did not retain its local date and UTF-8 tag");
-    check(stem == "20261121_000000_007" && AcqSaver::timeStem(at) == "2026-11-21 00:00:00.007",
-          "frame did not retain its own local date and truncated milliseconds");
-    check(AcqSaver::fileStem(sessionTime) == "20261120_235959_999"
-          && AcqSaver::timeStem(midnight) == "2026-11-21 00:00:00.000", "midnight boundary differs");
+    const auto frameFile = QString::fromStdString(AcqSaver::fileName("wind", at));
+    const auto profileFile = QString::fromStdString(AcqSaver::fileName("profile", at));
+    const QString sessionName = QStringLiteral("Card_20261120_235959");
+    const auto session = "Card_" + AcqSaver::sessionDir(sessionTime);
+    check(session == sessionName.toStdString() && AcqSaver::sessionDir(at) == "20261121_000000",
+          "session directory did not follow its local start time");
+    check(frameFile == "wind_20261121_000000_007.json" && profileFile == "profile_20261121_000000_007.json",
+          "frame filenames did not retain their prefix, local date and truncated milliseconds");
+    check(AcqSaver::fileName("wind", sessionTime) == "wind_20261120_235959_999.json"
+              && AcqSaver::fileName("profile", midnight) == "profile_20261121_000000_000.json",
+          "midnight filename boundary differs");
 
     // 无朝向帧：朝向写 null，未标定通道的风速写 null，CNR 照常。
     auto collecting = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 3, std::nullopt, saveRoot, session, false));
@@ -287,10 +290,10 @@ int main(int argc, char **argv)
     const std::shared_ptr<const SavedFrame> frame = std::move(collecting);
     std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", frame->parameters, ch...); },
                frame->channels());
-    const auto framePath = root.filePath(sessionName + "/" + stem + ".json");
+    const auto framePath = root.filePath(sessionName + "/" + frameFile);
     const auto saved = readCompleted(framePath);
     const auto info = saved.value("frame").toObject();
-    check(info.value("session").toString() == sessionName && info.value("frameTime").toString().toStdString() == AcqSaver::timeStem(at)
+    check(info.value("session").toString() == sessionName && info.value("frameTime").toString() == "2026-11-21 00:00:00.007"
           && info.value("azimuthDeg").isNull() && info.value("elevationDeg").isNull()
           && !info.value("sync").toBool() && info.value("accumSec").toInt() == 3 && info.value("card").toString() == "Card",
           "frame information differs");
@@ -321,7 +324,7 @@ int main(int argc, char **argv)
         AcqSaver::ProfileChannel<SavedBRange>{"mixed-profile-result", std::move(mixedResult)}};
     check(!mixedOwner.expired(), "non-uniform channel lost the profile before save");
     AcqSaver::saveProfile(at, "Card", mixedContext, std::get<0>(mixedChannels), std::get<1>(mixedChannels));
-    const auto mixed = readCompleted(root.filePath("mixed-profile/profile_" + stem + ".json"))
+    const auto mixed = readCompleted(root.filePath("mixed-profile/" + profileFile))
         .value("channels").toArray()[0].toObject();
     const auto mixedHeights = mixed.value("heights").toArray();
     check(mixed.value("name").toString() == "mixed-profile-result" && !mixed.contains("heightStep") && mixedHeights.size() == 2 && mixedHeights[0].toDouble(-1) == 0
@@ -333,7 +336,7 @@ int main(int argc, char **argv)
     // 频点不足仍保存原谱；旧格式中无法拟合的两个产物保持空数组。
     auto single = std::make_shared<SingleBinFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "single", false));
     check(single->feed(payload, at), "single-bin frame did not complete");
-    const auto singlePath = root.filePath("single/" + stem + ".json");
+    const auto singlePath = root.filePath("single/" + frameFile);
     check(root.mkpath("single"), "cannot prepare existing target");
     QFile previous(singlePath);
     check(previous.open(QIODevice::WriteOnly), "cannot seed existing target");
@@ -366,7 +369,7 @@ int main(int argc, char **argv)
     const auto unit = frozen;
     AcqSaver::saveProfile(std::array{AcqSaver::ProfileChannel<ProfileRange>{"A", {}},
         AcqSaver::ProfileChannel<ProfileRange>{"B", unit}}, at, "Card", frame->parameters);
-    const auto profile = readCompleted(root.filePath(sessionName + "/profile_" + stem + ".json"));
+    const auto profile = readCompleted(root.filePath(sessionName + "/" + profileFile));
     const auto first = profile.value("channels").toArray()[0].toObject();
     check(profile.value("frame").toObject().value("session").toString() == sessionName
           && profile.value("frame").toObject().value("card").toString() == "Card"
@@ -383,6 +386,20 @@ int main(int argc, char **argv)
     check(first.value("horizontalSpeed").toArray()[3].toDouble(-1) == 0
           && first.value("verticalSpeed").toArray()[3].toDouble(-1) == 0, "calm layer must remain zero");
 
+    // 两张卡共用会话和帧时刻，各自的目录内均须包含两种结果。
+    const std::string secondCard = "设备 B";
+    const DAQParameters secondContext(TestKey(), 3, std::nullopt, saveRoot,
+        secondCard + "_" + AcqSaver::sessionDir(sessionTime), true);
+    AcqSaver::saveWind(at, secondCard, secondContext, std::get<0>(frame->channels()));
+    AcqSaver::saveProfile(at, secondCard, secondContext, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
+    const QString secondDir = QStringLiteral("设备 B_20261120_235959/");
+    for (const auto &file : {frameFile, profileFile}) {
+        check(readCompleted(root.filePath(secondDir + file)).value("frame").toObject().value("card").toString()
+                  == QString::fromStdString(secondCard), "second card missing from its session directory");
+        check(readCompleted(root.filePath(sessionName + "/" + file)).value("frame").toObject().value("card").toString()
+                  == "Card", "second card overwrote first card at the same frame time");
+    }
+
     // 只用显式同步帧时间、设备名和保存参数即可写廓线，结果自身可带不同时刻。
     const DAQParameters profileContext(TestKey(), 7, WorldModel(12, 30, 0), saveRoot, "released", true);
     {
@@ -397,17 +414,17 @@ int main(int argc, char **argv)
         AcqSaver::saveProfile(profileChannels, at, "设备 B", profileContext);
         check(ProfileRange::reads == 0, "profile JSON was prepared on the caller thread");
     }
-    const auto independent = readCompleted(root.filePath("released/profile_" + stem + ".json"));
+    const auto independent = readCompleted(root.filePath("released/" + profileFile));
     const auto independentInfo = independent.value("frame").toObject();
     check(independentInfo.size() == 7 && independentInfo.value("card").toString() == QStringLiteral("设备 B")
           && independentInfo.value("session").toString() == "released"
-          && independentInfo.value("frameTime").toString().toStdString() == AcqSaver::timeStem(at)
+          && independentInfo.value("frameTime").toString() == "2026-11-21 00:00:00.007"
           && independentInfo.value("azimuthDeg").toDouble() == 12
           && independentInfo.value("elevationDeg").toDouble() == 30
           && independentInfo.value("sync").toBool() && independentInfo.value("accumSec").toInt() == 7,
           "profile saver lost acquisition context or used result time instead of synchronization time");
     check(independent.value("channels") == profile.value("channels"), "direct profile traversal changed saved values");
-    QFile exact(root.filePath("released/profile_" + stem + ".json"));
+    QFile exact(root.filePath("released/" + profileFile));
     check(exact.open(QIODevice::ReadOnly), "cannot read exact saved profile");
     check(exact.readAll().endsWith("\"horizontalDirectionDeg\":[ 900000E-004,           0,        null, 180000E-003],"
           "\"horizontalSpeed\":[ 500000E-005, 300000E-005,        null,           0],"
@@ -426,14 +443,14 @@ int main(int argc, char **argv)
         std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", windContext, ch...); },
                    windChannels);
     }
-    const auto savedIndependent = readCompleted(root.filePath("released-frame/" + stem + ".json"));
+    const auto savedIndependent = readCompleted(root.filePath("released-frame/" + frameFile));
     auto expectedInfo = info;
     expectedInfo.insert("session", "released-frame");
     check(savedIndependent.value("frame").toObject() == expectedInfo
           && savedIndependent.value("channels") == saved.value("channels"),
           "frame saver lost context, channel order or original result values");
     QFile originalFile(framePath);
-    QFile independentFile(root.filePath("released-frame/" + stem + ".json"));
+    QFile independentFile(root.filePath("released-frame/" + frameFile));
     check(originalFile.open(QIODevice::ReadOnly) && independentFile.open(QIODevice::ReadOnly), "cannot compare saved frame bytes");
     const auto sessionField = "\"session\":\"" + sessionName.toStdString() + '"';
     auto originalBytes = originalFile.readAll().toStdString();
@@ -461,7 +478,7 @@ int main(int argc, char **argv)
     check(escapedFrame->feed(payload, at), "escape frame did not complete");
     std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, cardName.toStdString(), escapedFrame->parameters, ch...); },
                escapedFrame->channels());
-    const QString escapedPath = root.filePath("escaped/" + stem + ".json");
+    const QString escapedPath = root.filePath("escaped/" + frameFile);
     check(readCompleted(escapedPath).value("frame").toObject().value("card").toString() == cardName,
           "JSON string controls, quotes, backslashes or UTF-8 did not round-trip");
     QFile escapedFile(escapedPath);
@@ -475,7 +492,7 @@ int main(int argc, char **argv)
     const auto incompleteFailure = captureSaveError([&] {
         AcqSaver::saveWind(std::array{SavedAChannel{}}, at, "Card", incomplete);
     });
-    check(incompleteFailure == "Cannot save acquisition file: " + root.filePath("incomplete/" + stem + ".json").toStdString() + "\n",
+    check(incompleteFailure == "Cannot save acquisition file: " + root.filePath("incomplete/" + frameFile).toStdString() + "\n",
           "missing source spectrum did not report a save failure");
 
     // 用普通文件阻挡目录创建，用目录占据目标文件名；跨平台稳定触发两种失败，不依赖权限配置。
@@ -493,10 +510,10 @@ int main(int argc, char **argv)
     });
     const auto directory = root.filePath("obstacle/session").toStdString();
     check(directoryFailure == "Cannot create acquisition directory: " + directory + " for file: "
-          + directory + "/" + stem.toStdString() + ".json (" + directoryError.message() + ")\n",
+          + directory + "/" + frameFile.toStdString() + " (" + directoryError.message() + ")\n",
           "directory failure lacks stage, path or concrete error");
 
-    const auto occupiedPath = root.filePath("occupied/profile_" + stem + ".json");
+    const auto occupiedPath = root.filePath("occupied/" + profileFile);
     check(QDir().mkpath(occupiedPath), "cannot create filename obstacle");
     const DAQParameters occupied(TestKey(), 1, std::nullopt, saveRoot, "occupied", true);
     const auto fileFailure = captureSaveError([&] {

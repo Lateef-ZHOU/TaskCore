@@ -29,8 +29,8 @@
 // ============================================================
 // AcqSaver 根据采集上下文和通道结果确定文件名、字段及数值格式，交给 JsonDocument 保存。
 //
-//   · 每帧一个 JSON：<root>/<会话>/<帧时间>.json，功率谱、径向风与 CNR 合并；
-//   · 风廓线同构：  <root>/<会话>/profile_<同步帧时间>.json。
+//   · 每帧一个 JSON：<root>/<设备_会话时间>/wind_<帧时间>.json，功率谱、径向风与 CNR 合并；
+//   · 风廓线同构：  <root>/<设备_会话时间>/profile_<同步帧时间>.json。
 //   键名英文；常规数值 6 位有效数字，逐点坐标 17 位；缺测（NaN / 无朝向）写 null。两种文件按各自通道顺序写出名称和结果。
 //
 // 入口起 detached 线程即返回，线程按值持只读份额；逐段流式写出，不在内存里整体构造 JSON。
@@ -56,22 +56,18 @@ public:
         std::shared_ptr<const WindProfileFrame<Range>> profile;
     };
 
-    // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
-    // 帧级文件名由帧时刻现算。
-    [[nodiscard]] static std::string sessionDir(const RxTime sessionTime, const std::string &tag)
+    // 会话的时间部分在启动时固定，型号标识由调用方放在它前面。
+    [[nodiscard]] static std::string sessionDir(const RxTime sessionTime)
     {
-        const auto time = std::chrono::floor<std::chrono::seconds>(calendarTime(sessionTime));
-        return std::format("{:%Y%m%d_%H%M%S}_{}", time, tag);
+        const auto seconds = std::chrono::floor<std::chrono::seconds>(calendarTime(sessionTime));
+        return std::format("{:%Y%m%d_%H%M%S}", seconds);
     }
-    [[nodiscard]] static std::string fileStem(const RxTime frameTime)
+
+    [[nodiscard]] static std::string fileName(const std::string &prefix, const RxTime frameTime)
     {
         const auto time = calendarTime(frameTime);
         const auto seconds = std::chrono::floor<std::chrono::seconds>(time);
-        return std::format("{:%Y%m%d_%H%M%S}_{:03}", seconds, (time - seconds).count());
-    }
-    [[nodiscard]] static std::string timeStem(const RxTime frameTime)
-    {
-        return std::format("{:%F %T}", calendarTime(frameTime));
+        return std::format("{}_{:%Y%m%d_%H%M%S}_{:03}.json", prefix, seconds, (time - seconds).count());
     }
 
     template<MappingLike... Range, MappingLike... Frequency, MappingLike... Wind>
@@ -81,7 +77,7 @@ public:
         if (!context.saveRoot) return;
         // 只复制公共通道字段，型号附加的去本底谱仍归绘图使用。
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
-            writeDocument(context, at, card, "", StreamedArray{[&](const auto &element) {
+            writeDocument(context, at, card, "wind", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
                     return ((ch.spectrum && element(channelObject(ch))) && ...);
                 }, data);
@@ -102,7 +98,7 @@ public:
     {
         if (!context.saveRoot || !(bool(channels.profile) || ...)) return;
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
-            writeDocument(context, at, card, "profile_", StreamedArray{[&](const auto &element) {
+            writeDocument(context, at, card, "profile", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
                     return ((!ch.profile || element(profileObject(ch))) && ...);
                 }, data);
@@ -239,14 +235,13 @@ private:
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
     static void writeDocument(const DAQParameters &context, const RxTime at, const std::string &card,
-        const char *prefix, Channels channels)
+        const std::string &prefix, Channels channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
-        const auto filename = prefix + fileStem(at) + ".json";
         auto metadata = JsonObject<7>{{
             field("session", JsonString{context.sessionDir}),
-            field("frameTime", JsonString{timeStem(at)}),
+            field("frameTime", JsonString{std::format("{:%F %T}", calendarTime(at))}),
             context.pose ? field("azimuthDeg", Number{context.pose->azimuth()}) : field("azimuthDeg", JsonNull{}),
             context.pose ? field("elevationDeg", Number{context.pose->elevation()}) : field("elevationDeg", JsonNull{}),
             field("sync", JsonBool{context.sync}),
@@ -254,7 +249,7 @@ private:
             field("card", JsonString{card})
         }};
         const auto directory = *context.saveRoot / session;
-        const auto target = directory / filename;
+        const auto target = directory / fileName(prefix, at);
         std::error_code ec;
         if (!directory.empty()) std::filesystem::create_directories(directory, ec);
         if (ec) {
