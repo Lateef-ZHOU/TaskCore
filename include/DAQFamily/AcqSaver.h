@@ -7,6 +7,7 @@
 #include <iostream>
 #include <syncstream>
 #include <format>
+#include <functional>
 #include <system_error>
 #include <concepts>
 #include <cstddef>
@@ -26,11 +27,6 @@
 #include "DAQFamily/DAQFrames.h"
 #include "RunBase.h" // RxTime
 
-template <typename C>
-concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector) {
-    { collector.channels() } -> std::same_as<const typename C::Frame &>;
-};
-
 // ============================================================
 // AcqSaver 根据采集上下文和通道结果确定文件名、字段及数值格式，交给 JsonDocument 保存。
 //
@@ -43,23 +39,66 @@ concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector
 // ============================================================
 class AcqSaver
 {
-public:
-    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-    struct WindChannel
+    // 回调按值持有对应静态规格的结果，数值数组通过原只读份额保活。
+    class ChannelValue : public AcqJson::JsonValue
     {
-        using RangeType = Range;
-        std::string name;
-        std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
-        std::shared_ptr<const Array1D<Range>> radialWind;
-        std::shared_ptr<const Array1D<Range>> cnr;
+    public:
+        [[nodiscard]] explicit operator bool() const noexcept { return bool(encode_); }
+        [[nodiscard]] bool write(AcqJson::Writer &out) const final { return encode_ && encode_(out); }
+
+    protected:
+        std::function<bool(AcqJson::Writer &)> encode_;
     };
 
-    template<MappingLike Range>
-    struct ProfileChannel
+public:
+    class WindChannel final : public ChannelValue
     {
-        std::string name;
-        std::shared_ptr<const WindProfileFrame<Range>> profile;
+    public:
+        template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+        struct Data
+        {
+            using SaveChannel = WindChannel;
+            using RangeType = Range;
+            std::string name;
+            std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
+            std::shared_ptr<const Array1D<Range>> radialWind;
+            std::shared_ptr<const Array1D<Range>> cnr;
+        };
+
+        template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+        explicit WindChannel(Data<Range, Frequency, Wind> data)
+        {
+            encode_ = [data = std::move(data)](AcqJson::Writer &out) {
+                return data.spectrum && channelObject(data).write(out);
+            };
+        }
     };
+
+    class ProfileChannel final : public ChannelValue
+    {
+    public:
+        template<MappingLike Range>
+        struct Data
+        {
+            using SaveChannel = ProfileChannel;
+            std::string name;
+            std::shared_ptr<const WindProfileFrame<Range>> profile;
+        };
+
+        template<MappingLike Range>
+        explicit ProfileChannel(Data<Range> data)
+        {
+            if (data.profile)
+                encode_ = [data = std::move(data)](AcqJson::Writer &out) { return profileObject(data).write(out); };
+        }
+    };
+
+    // 官邸的一个元组可包含不同规格，保存数组中各项保持原顺序和对应的写法。
+    template<class... Results>
+    [[nodiscard]] static auto channelArray(const std::tuple<Results...> &results)
+    {
+        return std::apply([](const Results &...ch) { return std::array{typename Results::SaveChannel(ch)...}; }, results);
+    }
 
     // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
     // 帧级文件名由帧时刻现算。
@@ -79,41 +118,34 @@ public:
         return std::format("{:%F %T}", calendarTime(frameTime));
     }
 
-    // 完成帧以只读份额交入；线程只持上下文、帧时刻、设备标识与结果份额，不延长 Collector 寿命。
-    template <SavableDAQCollector C>
-    static void saveFrame(std::shared_ptr<const C> frame, std::string card)
+    template<std::size_t N>
+    static void saveWind(std::array<WindChannel, N> channels, RxTime at, std::string card, const DAQParameters &context)
     {
-        if (!frame || !frame->parameters.saveRoot) return;
-        // 只复制保存所需的名称与份额，绘图用的去本底谱随官邸结果释放。
-        auto channels = std::apply([](const auto &...ch) {
-            return std::tuple{WindChannel(ch)...};
-        }, frame->channels());
-        std::thread([context = frame->parameters, at = frame->frameTime(),
-                     channels = std::move(channels), card = std::move(card)] {
-            std::apply([&](const auto &...ch) {
-                writeDocument(context, at, &card, AcqJson::JsonArray<sizeof...(ch)>{{channelObject(ch)...}});
-            }, channels);
-        }).detach();
+        if (context.saveRoot)
+            saveChannels(std::move(channels), at, std::move(card), context, "");
     }
 
-    // 同步点的一组风廓线落盘；线程只保留上下文、同步帧时刻和结果份额，不延长 Collector 寿命。
-    template <DAQCollectorLike C, MappingLike... Ranges>
-    static void saveWindProfiles(std::shared_ptr<const C> frame,
-        std::tuple<ProfileChannel<Ranges>...> channels)
+    template<std::size_t N>
+    static void saveProfile(std::array<ProfileChannel, N> channels, RxTime at, std::string card, const DAQParameters &context)
     {
-        if (!frame || !frame->parameters.saveRoot
-            || !std::apply([](const auto &...ch) { return (bool(ch.profile) || ...); }, channels)) return;
-        std::thread([context = frame->parameters, at = frame->frameTime(), channels = std::move(channels)] {
-            writeDocument(context, at, nullptr, StreamedArray{[&](const auto &element) {
-                const auto addProfile = [&](const auto &channel) {
-                    return !channel.profile || element(profileObject(channel));
-                };
-                return std::apply([&](const auto &...ch) { return (addProfile(ch) && ...); }, channels);
+        if (context.saveRoot && std::ranges::any_of(channels, [](const auto &channel) { return bool(channel); }))
+            saveChannels(std::move(channels), at, std::move(card), context, "profile_");
+    }
+
+private:
+    template<class Channel, std::size_t N>
+    static void saveChannels(std::array<Channel, N> &&channels, RxTime at, std::string card,
+        const DAQParameters &context, const char *prefix)
+    {
+        std::thread([channels = std::move(channels), at, card = std::move(card), context, prefix] {
+            writeDocument(context, at, card, prefix, StreamedArray{[&](const auto &element) {
+                for (const auto &channel : channels)
+                    if (channel && !element(channel)) return false;
+                return true;
             }});
         }).detach();
     }
 
-private:
     [[nodiscard]] static std::chrono::local_time<std::chrono::milliseconds> calendarTime(const RxTime at)
     {
         return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
@@ -234,12 +266,12 @@ private:
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
-    static void writeDocument(const DAQParameters &context, const RxTime at, const std::string *card,
-        Channels channels)
+    static void writeDocument(const DAQParameters &context, const RxTime at, const std::string &card,
+        const char *prefix, Channels channels)
     {
         using namespace AcqJson;
         const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
-        const auto filename = (card ? "" : "profile_") + fileStem(at) + ".json";
+        const auto filename = prefix + fileStem(at) + ".json";
         auto metadata = JsonObject<7>{{
             field("session", JsonString{context.sessionDir}),
             field("frameTime", JsonString{timeStem(at)}),
@@ -247,7 +279,7 @@ private:
             context.pose ? field("elevationDeg", Number{context.pose->elevation()}) : field("elevationDeg", JsonNull{}),
             field("sync", JsonBool{context.sync}),
             field("accumSec", Number{static_cast<double>(context.accumSec)}),
-            JsonMember{"card", card ? std::make_unique<JsonString>(*card) : nullptr}
+            field("card", JsonString{card})
         }};
         const auto directory = *context.saveRoot / session;
         const auto target = directory / filename;
@@ -279,13 +311,13 @@ private:
     }
 
     template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-    static std::shared_ptr<AcqJson::JsonValue> channelObject(const WindChannel<Range, Frequency, Wind> &channel)
+    static auto channelObject(const WindChannel::Data<Range, Frequency, Wind> &channel)
     {
         using namespace AcqJson;
         auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
         auto frequency = axisFields<Frequency>("startFreq", "freqStep", "freqs");
         auto wind = axisFields<Wind>("startWind", "windStep", "winds");
-        return std::make_shared<JsonObject<10>>(std::array{
+        return JsonObject<10>{{
             field("name", JsonString{channel.name}),
             std::move(range[0]), std::move(range[1]), std::move(frequency[0]), std::move(frequency[1]),
             std::move(wind[0]), std::move(wind[1]),
@@ -296,11 +328,11 @@ private:
             }}),
             field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
             field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})
-        });
+        }};
     }
 
     template<MappingLike Range>
-    static auto profileObject(const ProfileChannel<Range> &channel)
+    static auto profileObject(const ProfileChannel::Data<Range> &channel)
     {
         using namespace AcqJson;
         const auto &profile = *channel.profile;

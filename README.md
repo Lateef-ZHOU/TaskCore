@@ -298,17 +298,17 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 ### 采集卡数据的保存
 
-`AcqSaver::WindChannel<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
+`AcqSaver::WindChannel::Data<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
 
-`AcqSaver::ProfileChannel<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
+`AcqSaver::ProfileChannel::Data<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
 
-两个保存入口在独立线程中逐段写 JSON。`saveFrame` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveWindProfiles` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
+两个保存入口在独立线程中逐段写 JSON。`saveWind` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveProfile` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
 保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `bool write(Writer&) const`。对象和数组遇到首个写出失败的子节点就返回 `false`，后续兄弟节点不再写入。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。`save` 返回 `bool`。打开失败、节点写出失败或关闭后流状态出错均返回 `false`，成功返回 `true`。每次调用 `save` 都就地构造局部 Writer。它借用本次输出流，在关闭文件前析构。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
 
-`JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 持有字段名，并以 `std::unique_ptr<JsonValue>` 独占多态值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。例如风廓线帧省略 `card`，朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
+`JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 持有字段名，并以 `std::unique_ptr<JsonValue>` 独占多态值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。两种文件均在 `frame.card` 写入调用方提供的设备名。朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
 
 采集帧的 `channels` 使用定长数组，每个通道占一项。`AcqSaver` 的私有节点 `JsonNumber` 接受 `std::shared_ptr<const std::array<double, N>>`，用于径向风与 CNR。节点与原结果共享同一块存储，空份额写为 `[]`。帧元信息和均匀轴参数按标量写出；谱行、逐点坐标及风层按需遍历。风廓线文件仅列出实际存在的通道。
 
@@ -322,9 +322,9 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-`saveFrame` 只接收 `std::shared_ptr<const C>`，C 满足 DAQCollectorLike；完成帧从消费链到保存线程始终使用只读份额，不再兼容可写份额的模板推导或在入口转换类型。采集卡官邸直接提交帧与风廓线，由 AcqSaver 的两个入口统一检查 saveRoot；为空时返回，不启动写盘线程。保存格式、独立线程及退出不排空策略不变。
+两个入口分别接收 `std::array<WindChannel, N>` 和 `std::array<ProfileChannel, N>`，其余参数依次是帧时间、设备名和 `DAQParameters`（目录、会话、朝向、同步标志、累积时间）。官邸用 `channelArray` 将不同静态网格的结果装入同一个数组，每项按原网格写出。数组独立持有名称及只读结果份额。保存根为空时直接返回，全部风廓线缺失时跳过风廓线文件。
 
-验证：`saving_contract` 编译期检查只读入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
+验证：`saving_contract` 编译期检查两种通道数组的入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 
 ## 继承、请求与线程契约
 

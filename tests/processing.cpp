@@ -73,7 +73,7 @@ using TestRange = LinearMapping<100.0, 30.0, 2>;
 using TestFrequency = LinearMapping<0.0, 1.0, 8>;
 using TestWind = LinearMapping<-3.5, 1.0, 8>;
 using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
-using TestChannel = AcqSaver::WindChannel<TestRange, TestFrequency, TestWind>;
+using TestChannel = AcqSaver::WindChannel::Data<TestRange, TestFrequency, TestWind>;
 
 [[nodiscard]] TestChannel makeTestChannel(std::unique_ptr<TestSpectrum> values)
 {
@@ -116,7 +116,7 @@ class TestDevice final : public DAQDevice<TestHandle, TestCollector>
     Q_OBJECT
 public:
     using Channels = std::shared_ptr<const TestCollector::Frame>;
-    using Profiles = std::tuple<AcqSaver::ProfileChannel<TestRange>>;
+    using Profiles = std::tuple<AcqSaver::ProfileChannel::Data<TestRange>>;
     TestDevice() : DAQDevice("test", {}, nullptr) {}
     ~TestDevice() override { PreDestruction(); }
     // 测试型号接受 1~10 秒。
@@ -135,16 +135,17 @@ private:
     void onConsume(const std::shared_ptr<const TestCollector> &frame) override
     {
         Q_EMIT this->channelsReady(std::make_shared<const TestCollector::Frame>(frame->channels()));
-        AcqSaver::saveFrame(frame, this->objectName().toStdString());
+        const auto card = this->objectName().toStdString();
+        AcqSaver::saveWind(AcqSaver::channelArray(frame->channels()), frame->frameTime(), card, frame->parameters);
         beams_.push_back(frame);
         if (!frame->parameters.sync || !beams_.full()) return;
         std::array<WindProfile::Input<TestRange>, WindProfile::kBeams> inputs;
         for (std::size_t beam = 0; beam < inputs.size(); ++beam)
             inputs[beam] = {beams_[beam]->parameters.pose, std::get<0>(beams_[beam]->channels()).radialWind};
-        Profiles profiles{AcqSaver::ProfileChannel<TestRange>{std::get<0>(frame->channels()).name,
+        Profiles profiles{AcqSaver::ProfileChannel::Data<TestRange>{std::get<0>(frame->channels()).name,
             WindProfile::Calc<TestRange>(inputs, frame->frameTime())}};
         Q_EMIT this->profilesReady(profiles);
-        AcqSaver::saveWindProfiles(frame, std::move(profiles));
+        AcqSaver::saveProfile(AcqSaver::channelArray(profiles), frame->frameTime(), card, frame->parameters);
     }
 
     boost::circular_buffer<std::shared_ptr<const TestCollector>> beams_{WindProfile::kBeams};
