@@ -17,7 +17,6 @@
 #include <string>
 #include <thread>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 #include <ranges>
 
@@ -57,17 +56,6 @@ public:
         std::shared_ptr<const WindProfileFrame<Range>> profile;
     };
 
-private:
-    template<template<class...> class Kind, class T>
-    static constexpr bool isChannel = requires(const T &item) { Kind(item); };
-
-    template<template<class...> class Kind, class T, std::size_t N>
-    static consteval bool acceptsChannels(std::type_identity<std::array<T, N>>) { return isChannel<Kind, T>; }
-
-    template<template<class...> class Kind, class... T>
-    static consteval bool acceptsChannels(std::type_identity<std::tuple<T...>>) { return (isChannel<Kind, T> && ...); }
-
-public:
     // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
     // 帧级文件名由帧时刻现算。
     [[nodiscard]] static std::string sessionDir(const RxTime sessionTime, const std::string &tag)
@@ -86,13 +74,13 @@ public:
         return std::format("{:%F %T}", calendarTime(frameTime));
     }
 
-    template<class Channels> requires (acceptsChannels<WindChannel>(std::type_identity<Channels>{}))
-    static void saveWind(const Channels &channels, RxTime at, std::string card, const DAQParameters &context)
+    template<MappingLike... Range, MappingLike... Frequency, MappingLike... Wind>
+    static void saveWind(RxTime at, std::string card, const DAQParameters &context,
+                         const WindChannel<Range, Frequency, Wind> &...channels)
     {
         if (!context.saveRoot) return;
-        // 官邸可派生增加去本底谱，保存任务仅取得 WindChannel 中的名称和三份结果。
-        auto data = std::apply([](const auto &...ch) { return std::tuple{WindChannel(ch)...}; }, channels);
-        std::thread([data = std::move(data), context, at, card = std::move(card)] {
+        // 只复制公共通道字段，型号附加的去本底谱仍归绘图使用。
+        std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
                     return ((ch.spectrum && element(channelObject(ch))) && ...);
@@ -101,19 +89,32 @@ public:
         }).detach();
     }
 
-    template<class Channels> requires (acceptsChannels<ProfileChannel>(std::type_identity<Channels>{}))
-    static void saveProfile(const Channels &channels, RxTime at, std::string card, const DAQParameters &context)
+    template<MappingLike Range, MappingLike Frequency, MappingLike Wind, std::size_t N>
+    static void saveWind(const std::array<WindChannel<Range, Frequency, Wind>, N> &channels,
+                         RxTime at, std::string card, const DAQParameters &context)
     {
-        if (!context.saveRoot || !std::apply([](const auto &...ch) { return (bool(ch.profile) || ...); }, channels))
-            return;
-        auto data = std::apply([](const auto &...ch) { return std::tuple{ProfileChannel(ch)...}; }, channels);
-        std::thread([data = std::move(data), context, at, card = std::move(card)] {
+        std::apply([&](const auto &...ch) { saveWind(at, std::move(card), context, ch...); }, channels);
+    }
+
+    template<MappingLike... Range>
+    static void saveProfile(RxTime at, std::string card, const DAQParameters &context,
+                            const ProfileChannel<Range> &...channels)
+    {
+        if (!context.saveRoot || !(bool(channels.profile) || ...)) return;
+        std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "profile_", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
                     return ((!ch.profile || element(profileObject(ch))) && ...);
                 }, data);
             }});
         }).detach();
+    }
+
+    template<MappingLike Range, std::size_t N>
+    static void saveProfile(const std::array<ProfileChannel<Range>, N> &channels,
+                            RxTime at, std::string card, const DAQParameters &context)
+    {
+        std::apply([&](const auto &...ch) { saveProfile(at, std::move(card), context, ch...); }, channels);
     }
 
 private:
