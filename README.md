@@ -298,9 +298,9 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 ### 采集卡数据的保存
 
-`AcqSaver::WindChannel::Data<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
+`AcqSaver::WindChannel<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
 
-`AcqSaver::ProfileChannel::Data<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
+`AcqSaver::ProfileChannel<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
 
 两个保存入口在独立线程中逐段写 JSON。`saveWind` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveProfile` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
 
@@ -324,7 +324,7 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-两个入口分别接收 `std::array<WindChannel, N>` 和 `std::array<ProfileChannel, N>`，其余参数依次是帧时间、设备名和 `DAQParameters`（目录、会话、朝向、同步标志、累积时间）。官邸用 `channelArray` 构造各通道的 `JsonObject<N>` 并装入同一个数组。保存线程直接写这些子对象。谱行、风速、CNR 及风廓线字段持有原帧的只读份额，逐值读取发生在写文件时。保存根为空时直接返回，全部风廓线缺失时跳过风廓线文件。
+两个保存入口直接读取通道数据。同规格的通道可以使用 `std::array`；CDL5、HFNL 等不同规格组合沿用官邸的定长 `std::tuple`。调用方另传帧时间、设备名和 `DAQParameters`。保存根为空时立即返回；全部风廓线缺失时也不启动任务。启用保存后，后台任务按值持有上下文、通道名和只读结果份额，在写文件时按各通道映射构造 JSON 子对象。
 
 验证：`saving_contract` 编译期检查两种通道数组的入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 

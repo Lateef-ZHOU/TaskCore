@@ -17,6 +17,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <ranges>
 
@@ -39,50 +40,34 @@
 class AcqSaver
 {
 public:
-    struct WindChannel final
+    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+    struct WindChannel
     {
-        template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-        struct Data
-        {
-            using SaveChannel = WindChannel;
-            using RangeType = Range;
-            std::string name;
-            std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
-            std::shared_ptr<const Array1D<Range>> radialWind;
-            std::shared_ptr<const Array1D<Range>> cnr;
-        };
-
-        template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-        explicit WindChannel(const Data<Range, Frequency, Wind> &data)
-            : object(data.spectrum ? channelObject(data) : nullptr) {}
-
-        std::shared_ptr<const AcqJson::JsonValue> object;
+        using RangeType = Range;
+        std::string name;
+        std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
+        std::shared_ptr<const Array1D<Range>> radialWind;
+        std::shared_ptr<const Array1D<Range>> cnr;
     };
 
+    template<MappingLike Range>
     struct ProfileChannel final
     {
-        template<MappingLike Range>
-        struct Data
-        {
-            using SaveChannel = ProfileChannel;
-            std::string name;
-            std::shared_ptr<const WindProfileFrame<Range>> profile;
-        };
-
-        template<MappingLike Range>
-        explicit ProfileChannel(const Data<Range> &data)
-            : object(data.profile ? profileObject(data) : nullptr) {}
-
-        std::shared_ptr<const AcqJson::JsonValue> object;
+        std::string name;
+        std::shared_ptr<const WindProfileFrame<Range>> profile;
     };
 
-    // 官邸的一个元组可包含不同规格，保存数组中各项保持原顺序和对应的写法。
-    template<class... Results>
-    [[nodiscard]] static auto channelArray(const std::tuple<Results...> &results)
-    {
-        return std::apply([](const Results &...ch) { return std::array{typename Results::SaveChannel(ch)...}; }, results);
-    }
+private:
+    template<template<class...> class Kind, class T>
+    static constexpr bool isChannel = requires(const T &item) { Kind(item); };
 
+    template<template<class...> class Kind, class T, std::size_t N>
+    static consteval bool acceptsChannels(std::type_identity<std::array<T, N>>) { return isChannel<Kind, T>; }
+
+    template<template<class...> class Kind, class... T>
+    static consteval bool acceptsChannels(std::type_identity<std::tuple<T...>>) { return (isChannel<Kind, T> && ...); }
+
+public:
     // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
     // 帧级文件名由帧时刻现算。
     [[nodiscard]] static std::string sessionDir(const RxTime sessionTime, const std::string &tag)
@@ -101,39 +86,37 @@ public:
         return std::format("{:%F %T}", calendarTime(frameTime));
     }
 
-    template<std::size_t N>
-    static void saveWind(std::array<WindChannel, N> channels, RxTime at, std::string card, const DAQParameters &context)
+    template<class Channels> requires (acceptsChannels<WindChannel>(std::type_identity<Channels>{}))
+    static void saveWind(const Channels &channels, RxTime at, std::string card, const DAQParameters &context)
     {
-        if (context.saveRoot)
-            saveChannels(std::move(channels), at, std::move(card), context, "");
-    }
-
-    template<std::size_t N>
-    static void saveProfile(std::array<ProfileChannel, N> channels, RxTime at, std::string card, const DAQParameters &context)
-    {
-        if (context.saveRoot && std::ranges::any_of(channels, [](const auto &channel) { return bool(channel.object); }))
-            saveChannels(std::move(channels), at, std::move(card), context, "profile_");
-    }
-
-private:
-    template<class Channel, std::size_t N>
-    static void saveChannels(std::array<Channel, N> &&channels, RxTime at, std::string card,
-        const DAQParameters &context, const char *prefix)
-    {
-        std::thread([channels = std::move(channels), at, card = std::move(card), context, prefix] {
-            writeDocument(context, at, card, prefix, StreamedArray{[&](const auto &element) {
-                for (const auto &channel : channels) {
-                    if (channel.object) {
-                        if (!element(*channel.object)) return false;
-                    } else if constexpr (std::same_as<Channel, WindChannel>) {
-                        return false; // 原谱缺失时整份保存失败；缺失的风廓线通道可跳过。
-                    }
-                }
-                return true;
+        if (!context.saveRoot) return;
+        // 官邸可派生增加去本底谱，保存任务仅取得 WindChannel 中的名称和三份结果。
+        auto data = std::apply([](const auto &...ch) { return std::tuple{WindChannel(ch)...}; }, channels);
+        std::thread([data = std::move(data), context, at, card = std::move(card)] {
+            writeDocument(context, at, card, "", StreamedArray{[&](const auto &element) {
+                return std::apply([&](const auto &...ch) {
+                    return ((ch.spectrum && element(channelObject(ch))) && ...);
+                }, data);
             }});
         }).detach();
     }
 
+    template<class Channels> requires (acceptsChannels<ProfileChannel>(std::type_identity<Channels>{}))
+    static void saveProfile(const Channels &channels, RxTime at, std::string card, const DAQParameters &context)
+    {
+        if (!context.saveRoot || !std::apply([](const auto &...ch) { return (bool(ch.profile) || ...); }, channels))
+            return;
+        auto data = std::apply([](const auto &...ch) { return std::tuple{ProfileChannel(ch)...}; }, channels);
+        std::thread([data = std::move(data), context, at, card = std::move(card)] {
+            writeDocument(context, at, card, "profile_", StreamedArray{[&](const auto &element) {
+                return std::apply([&](const auto &...ch) {
+                    return ((!ch.profile || element(profileObject(ch))) && ...);
+                }, data);
+            }});
+        }).detach();
+    }
+
+private:
     [[nodiscard]] static std::chrono::local_time<std::chrono::milliseconds> calendarTime(const RxTime at)
     {
         return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
@@ -290,7 +273,7 @@ private:
     static auto objectFromFields(std::array<AcqJson::JsonMember, Counts> &&...groups)
     {
         return std::apply([](auto &&...members) {
-            return std::make_shared<const AcqJson::JsonObject<sizeof...(members)>>(std::array{std::move(members)...});
+            return AcqJson::JsonObject{std::array{std::move(members)...}};
         }, std::tuple_cat(std::move(groups)...));
     }
 
@@ -308,7 +291,7 @@ private:
     }
 
     template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-    static auto channelObject(const WindChannel::Data<Range, Frequency, Wind> &channel)
+    static auto channelObject(const WindChannel<Range, Frequency, Wind> &channel)
     {
         using namespace AcqJson;
         return objectFromFields(
@@ -328,23 +311,21 @@ private:
     }
 
     template<MappingLike Range>
-    static auto profileObject(const ProfileChannel::Data<Range> &channel)
+    static auto profileObject(const ProfileChannel<Range> &channel)
     {
         using namespace AcqJson;
-        const auto &profile = channel.profile;
-        const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
-        auto height = [&] {
+        // 保存任务持有整帧，下面的视图只在本次同步写出期间借用它。
+        const auto &profile = *channel.profile;
+        auto height = [&profile] {
             if constexpr (Range::uniform) {
-                return std::array{field("startHeight", Number{profile->start()}), field("heightStep", Number{profile->step()})};
+                return std::array{field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
             } else {
-                auto heights = gates | std::views::transform([profile](std::size_t gate) { return profile->position(gate); });
+                const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+                auto heights = gates | std::views::transform([&profile](std::size_t gate) { return profile.position(gate); });
                 return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
             }
         }();
-        // 字段可随文档交给后台线程，各视图按值持有风廓线的只读份额。
-        const auto winds = gates | std::views::transform([profile](std::size_t gate) -> const auto & {
-            return (*profile)[gate];
-        });
+        const auto winds = profile.values();
         return objectFromFields(
             std::array{field("name", JsonString{channel.name})}, std::move(height),
             std::array{
