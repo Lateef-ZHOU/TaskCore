@@ -275,8 +275,8 @@ int main(int argc, char **argv)
     const auto frameFile = QString::fromStdString(AcqSaver::fileName("wind", at));
     const auto profileFile = QString::fromStdString(AcqSaver::fileName("profile", at));
     const QString sessionName = QStringLiteral("Card_20261120_235959");
-    const auto session = "Card_" + AcqSaver::sessionDir(sessionTime);
-    check(session == sessionName.toStdString() && AcqSaver::sessionDir(at) == "20261121_000000",
+    const auto session = AcqSaver::sessionDir("Card", sessionTime);
+    check(session == sessionName.toStdString() && AcqSaver::sessionDir("Card", at) == "Card_20261121_000000",
           "session directory did not follow its local start time");
     check(frameFile == "wind_20261121_000000_007.json" && profileFile == "profile_20261121_000000_007.json",
           "frame filenames did not retain their prefix, local date and truncated milliseconds");
@@ -389,7 +389,7 @@ int main(int argc, char **argv)
     // 两张卡共用会话和帧时刻，各自的目录内均须包含两种结果。
     const std::string secondCard = "设备 B";
     const DAQParameters secondContext(TestKey(), 3, std::nullopt, saveRoot,
-        secondCard + "_" + AcqSaver::sessionDir(sessionTime), true);
+        AcqSaver::sessionDir(secondCard, sessionTime), true);
     AcqSaver::saveWind(at, secondCard, secondContext, std::get<0>(frame->channels()));
     AcqSaver::saveProfile(at, secondCard, secondContext, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
     const QString secondDir = QStringLiteral("设备 B_20261120_235959/");

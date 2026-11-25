@@ -56,11 +56,10 @@ public:
         std::shared_ptr<const WindProfileFrame<Range>> profile;
     };
 
-    // 会话的时间部分在启动时固定，型号标识由调用方放在它前面。
-    [[nodiscard]] static std::string sessionDir(const RxTime sessionTime)
+    [[nodiscard]] static std::string sessionDir(const std::string &deviceName, const RxTime sessionTime)
     {
         const auto seconds = std::chrono::floor<std::chrono::seconds>(calendarTime(sessionTime));
-        return std::format("{:%Y%m%d_%H%M%S}", seconds);
+        return std::format("{}_{:%Y%m%d_%H%M%S}", deviceName, seconds);
     }
 
     [[nodiscard]] static std::string fileName(const std::string &prefix, const RxTime frameTime)
