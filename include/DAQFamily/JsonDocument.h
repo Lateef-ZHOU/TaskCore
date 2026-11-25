@@ -1,13 +1,12 @@
 #pragma once
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
-#include <system_error>
 #include <utility>
 
 #include <rapidjson/ostreamwrapper.h>
@@ -16,43 +15,46 @@
 namespace AcqJson {
 using Writer = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
-inline rapidjson::SizeType textLength(const std::string &text)
+[[nodiscard]] constexpr std::optional<rapidjson::SizeType> textLength(std::size_t size) noexcept
 {
-    if (!std::in_range<rapidjson::SizeType>(text.size()))
-        throw std::system_error(std::make_error_code(std::errc::value_too_large));
-    return static_cast<rapidjson::SizeType>(text.size());
+    if (!std::in_range<rapidjson::SizeType>(size)) return std::nullopt;
+    return static_cast<rapidjson::SizeType>(size);
 }
 
 struct JsonValue
 {
     virtual ~JsonValue() = default;
-    virtual void write(Writer &out) const = 0;
+    [[nodiscard]] virtual bool write(Writer &out) const = 0;
 };
 
 struct JsonString : public JsonValue
 {
     explicit JsonString(std::string text = {}) : value(std::move(text)) {}
     std::string value;
-    void write(Writer &out) const override { out.String(value.data(), textLength(value)); }
+    [[nodiscard]] bool write(Writer &out) const override
+    {
+        const auto length = textLength(value.size());
+        return length && out.String(value.data(), *length);
+    }
 };
 
 struct JsonNull : public JsonValue
 {
-    void write(Writer &out) const override { out.Null(); }
+    [[nodiscard]] bool write(Writer &out) const override { return out.Null(); }
 };
 
 struct JsonBool : public JsonValue
 {
     explicit JsonBool(bool flag = false) : value(flag) {}
     bool value;
-    void write(Writer &out) const override { out.Bool(value); }
+    [[nodiscard]] bool write(Writer &out) const override { return out.Bool(value); }
 };
 
 struct JsonInteger : public JsonValue
 {
     explicit JsonInteger(std::int64_t number = 0) : value(number) {}
     std::int64_t value;
-    void write(Writer &out) const override { out.Int64(value); }
+    [[nodiscard]] bool write(Writer &out) const override { return out.Int64(value); }
 };
 
 template<std::size_t N>
@@ -61,14 +63,13 @@ struct JsonArray : public JsonValue
     explicit JsonArray(std::array<std::shared_ptr<JsonValue>, N> elements = {})
         : elements_(std::move(elements)) {}
 
-    void write(Writer &out) const override
+    [[nodiscard]] bool write(Writer &out) const override
     {
-        out.StartArray();
+        if (!out.StartArray()) return false;
         for (const auto &element : elements_) {
-            if (element) element->write(out);
-            else out.Null();
+            if (!(element ? element->write(out) : out.Null())) return false;
         }
-        out.EndArray();
+        return out.EndArray();
     }
 
 private:
@@ -80,11 +81,11 @@ struct JsonMember final
     const std::string key;
     std::unique_ptr<JsonValue> value;
 
-    void write(Writer &out) const
+    [[nodiscard]] bool write(Writer &out) const
     {
-        if (!value) return;
-        out.Key(key.data(), textLength(key));
-        value->write(out);
+        if (!value) return true;
+        const auto length = textLength(key.size());
+        return length && out.Key(key.data(), *length) && value->write(out);
     }
 };
 
@@ -94,11 +95,12 @@ struct JsonObject : public JsonValue
     explicit JsonObject(std::array<JsonMember, N> &&members = {})
         : members_(std::move(members)) {}
 
-    void write(Writer &out) const override
+    [[nodiscard]] bool write(Writer &out) const override
     {
-        out.StartObject();
-        for (const auto &member : members_) member.write(out);
-        out.EndObject();
+        if (!out.StartObject()) return false;
+        for (const auto &member : members_)
+            if (!member.write(out)) return false;
+        return out.EndObject();
     }
 
 private:
@@ -117,24 +119,17 @@ public:
     JsonDocument(JsonDocument &&) = delete;
     JsonDocument &operator=(JsonDocument &&) = delete;
 
-    void save(const std::filesystem::path &path) const
+    [[nodiscard]] bool save(const std::filesystem::path &path) const
     {
-        errno = 0;
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            std::error_code ec{errno, std::generic_category()};
-            std::error_code ignored;
-            if (std::filesystem::is_directory(path, ignored)) ec = std::make_error_code(std::errc::is_a_directory);
-            else if (!ec) ec = std::make_error_code(std::io_errc::stream);
-            throw std::filesystem::filesystem_error("open", path, ec);
-        }
+        if (!file) return false;
         {
             rapidjson::OStreamWrapper stream(file);
             Writer writer(stream);
-            JsonObject<N>::write(writer);
+            if (!JsonObject<N>::write(writer)) return false;
         }
         file.close();
-        if (!file) throw std::ios_base::failure("write");
+        return static_cast<bool>(file);
     }
 
 private:

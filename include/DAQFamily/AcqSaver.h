@@ -91,10 +91,10 @@ public:
             writeDocument(context, at, nullptr, StreamedArray{[&](const auto &element) {
                 std::size_t index = 0;
                 const auto addProfile = [&](const auto &profile) {
-                    if (profile) element(profileObject(*profile, index < names.size() ? names[index] : ""));
-                    ++index;
+                    const auto i = index++;
+                    return !profile || element(profileObject(*profile, i < names.size() ? names[i] : ""));
                 };
-                std::apply([&](const auto &...profile) { (addProfile(profile), ...); }, channels);
+                return std::apply([&](const auto &...profile) { return (addProfile(profile) && ...); }, channels);
             }});
         }).detach();
     }
@@ -110,17 +110,14 @@ private:
     {
         explicit Decimal(double number) : value(number) {}
         double value;
-        void write(AcqJson::Writer &out) const override
+        [[nodiscard]] bool write(AcqJson::Writer &out) const override
         {
-            if (!std::isfinite(value)) {
-                out.Null();
-                return;
-            }
+            if (!std::isfinite(value)) return out.Null();
             std::array<char, 32> buffer;
             const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
                 value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
-            if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
-            out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
+            return result.ec == std::errc{}
+                && out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
         }
     };
     using Number = Decimal<6>;
@@ -132,11 +129,11 @@ private:
     {
         explicit StreamedArray(Elements enumerate) : elements(std::move(enumerate)) {}
         Elements elements;
-        void write(AcqJson::Writer &out) const override
+        [[nodiscard]] bool write(AcqJson::Writer &out) const override
         {
-            out.StartArray();
-            elements([&](const AcqJson::JsonValue &element) { element.write(out); });
-            out.EndArray();
+            return out.StartArray()
+                && elements([&](const AcqJson::JsonValue &element) { return element.write(out); })
+                && out.EndArray();
         }
     };
 
@@ -145,27 +142,26 @@ private:
     {
         explicit Sample(double measurement) : value(measurement) {}
         double value;
-        void write(AcqJson::Writer &out) const override
+        [[nodiscard]] bool write(AcqJson::Writer &out) const override
         {
             if (!std::isfinite(value)) {
                 constexpr char missing[] = "        null";
-                out.RawValue(missing, sizeof(missing) - 1, rapidjson::kNullType);
-                return;
+                return out.RawValue(missing, sizeof(missing) - 1, rapidjson::kNullType);
             }
             if (value == 0.0) {
                 constexpr char zero[] = "           0";
-                out.RawValue(zero, sizeof(zero) - 1, rapidjson::kNumberType);
-                return;
+                return out.RawValue(zero, sizeof(zero) - 1, rapidjson::kNumberType);
             }
 
             // 先按六位有效数字舍入成 d.ddddde±NN，再在文本上移位，保留次正规数。
             std::array<char, 16> scientific;
             const auto result = std::to_chars(scientific.data(), scientific.data() + scientific.size(),
                 std::abs(value), std::chars_format::scientific, 5);
-            if (result.ec != std::errc{}) throw std::system_error(std::make_error_code(result.ec));
+            if (result.ec != std::errc{}) return false;
             const char *sign = scientific.data() + 8;
             int exponent = 0;
-            (void)std::from_chars(*sign == '+' ? sign + 1 : sign, result.ptr, exponent);
+            const auto parsed = std::from_chars(*sign == '+' ? sign + 1 : sign, result.ptr, exponent);
+            if (parsed.ec != std::errc{} || parsed.ptr != result.ptr) return false;
             exponent -= 5;
 
             char field[] = " 000000E+000";
@@ -177,7 +173,7 @@ private:
             field[9]  = static_cast<char>('0' + magnitude / 100);
             field[10] = static_cast<char>('0' + magnitude / 10 % 10);
             field[11] = static_cast<char>('0' + magnitude % 10);
-            out.RawValue(field, sizeof(field) - 1, rapidjson::kNumberType);
+            return out.RawValue(field, sizeof(field) - 1, rapidjson::kNumberType);
         }
     };
 
@@ -185,7 +181,9 @@ private:
     static auto numberArray(R &&values)
     {
         return StreamedArray{[values = std::views::all(std::forward<R>(values))](const auto &element) {
-            for (const double value : values) element(Leaf{value});
+            for (const double value : values)
+                if (!element(Leaf{value})) return false;
+            return true;
         }};
     }
 
@@ -195,13 +193,14 @@ private:
     public:
         explicit JsonNumber(std::shared_ptr<const std::array<double, N>> values) noexcept
             : values_(std::move(values)) {}
-        void write(AcqJson::Writer &out) const override
+        [[nodiscard]] bool write(AcqJson::Writer &out) const override
         {
-            out.StartArray();
+            if (!out.StartArray()) return false;
             if (values_) {
-                for (const double value : *values_) Leaf{value}.write(out);
+                for (const double value : *values_)
+                    if (!Leaf{value}.write(out)) return false;
             }
-            out.EndArray();
+            return out.EndArray();
         }
     private:
         std::shared_ptr<const std::array<double, N>> values_;
@@ -245,22 +244,11 @@ private:
                 << " for file: " << utf8Path(target) << " (" << ec.message() << ')' << std::endl;
             return;
         }
-        const char *stage;
-        try {
-            JsonDocument<2> document{{
-                field("frame", std::move(metadata)), field("channels", std::move(channels))
-            }};
-            document.save(target);
-            return;
-        } catch (const std::filesystem::filesystem_error &error) {
-            stage = "open";
-            ec = error.code();
-        } catch (const std::system_error &error) {
-            stage = "save";
-            ec = error.code();
-        }
-        std::osyncstream(std::cerr) << "Cannot " << stage << " acquisition file: " << utf8Path(target)
-            << " (" << ec.message() << ')' << std::endl;
+        const JsonDocument<2> document{{
+            field("frame", std::move(metadata)), field("channels", std::move(channels))
+        }};
+        if (!document.save(target))
+            std::osyncstream(std::cerr) << "Cannot save acquisition file: " << utf8Path(target) << std::endl;
     }
 
     template<MappingLike Axis>
@@ -291,7 +279,8 @@ private:
             std::move(wind[0]), std::move(wind[1]),
             field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
                 for (int gate = 0; gate < Range::count; ++gate)
-                    row(numberArray<Sample>(spectrum->row(gate)));
+                    if (!row(numberArray<Sample>(spectrum->row(gate)))) return false;
+                return true;
             }}),
             field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
             field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})

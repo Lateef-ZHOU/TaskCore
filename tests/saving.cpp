@@ -45,7 +45,7 @@ void check(bool ok, const char *message)
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
 }
 
-struct UnrelatedWriter { void write(AcqJson::Writer &) const {} };
+struct UnrelatedWriter { bool write(AcqJson::Writer &) const { return true; } };
 static_assert(std::is_abstract_v<AcqJson::JsonValue>);
 static_assert(!std::derived_from<AcqJson::JsonMember, AcqJson::JsonValue>);
 static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::unique_ptr<AcqJson::JsonValue>>);
@@ -61,7 +61,7 @@ void checkJsonNodes()
         std::ostringstream text;
         rapidjson::OStreamWrapper stream(text);
         Writer out(stream);
-        root.write(out);
+        check(root.write(out), "JSON node serialization failed");
         return text.str();
     };
     check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
@@ -476,9 +476,8 @@ int main(int argc, char **argv)
     const auto fileFailure = captureSaveError([&] {
         AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{unit});
     });
-    check(fileFailure == "Cannot open acquisition file: " + occupiedPath.toStdString() + " ("
-          + std::make_error_code(std::errc::is_a_directory).message() + ")\n",
-          "file failure lacks stage, path or concrete error");
+    check(fileFailure == "Cannot save acquisition file: " + occupiedPath.toStdString() + "\n",
+          "file save failure did not report the target path");
     std::cout << "saving checks passed: " << checks << '\n';
     return 0;
 }
