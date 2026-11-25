@@ -73,21 +73,12 @@ using TestRange = LinearMapping<100.0, 30.0, 2>;
 using TestFrequency = LinearMapping<0.0, 1.0, 8>;
 using TestWind = LinearMapping<-3.5, 1.0, 8>;
 using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
-struct TestChannel
-{
-    using RangeType = TestRange;
-    const char *name = nullptr;
-    std::shared_ptr<const TestSpectrum> spectrum;
-    std::shared_ptr<const TestSpectrum> denoised;
-    [[nodiscard]] const std::shared_ptr<const TestSpectrum> &displaySpectrum() const noexcept { return spectrum; }
-    std::shared_ptr<const Array1D<TestRange>> radialWind;
-    std::shared_ptr<const Array1D<TestRange>> cnr;
-};
+using TestChannel = AcqSaver::WindChannel<TestRange, TestFrequency, TestWind>;
 
 [[nodiscard]] TestChannel makeTestChannel(std::unique_ptr<TestSpectrum> values)
 {
     auto radial = RadialWindCalculation::Calc(*values);
-    return {nullptr, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
+    return {"test", std::move(values), std::move(radial.ws), std::move(radial.cnr)};
 }
 
 class TestCollector final : public DAQCollector
@@ -125,7 +116,7 @@ class TestDevice final : public DAQDevice<TestHandle, TestCollector>
     Q_OBJECT
 public:
     using Channels = std::shared_ptr<const TestCollector::Frame>;
-    using Profiles = std::tuple<std::shared_ptr<const WindProfileFrame<TestRange>>>;
+    using Profiles = std::tuple<AcqSaver::ProfileChannel<TestRange>>;
     TestDevice() : DAQDevice("test", {}, nullptr) {}
     ~TestDevice() override { PreDestruction(); }
     // 测试型号接受 1~10 秒。
@@ -150,7 +141,8 @@ private:
         std::array<WindProfile::Input<TestRange>, WindProfile::kBeams> inputs;
         for (std::size_t beam = 0; beam < inputs.size(); ++beam)
             inputs[beam] = {beams_[beam]->parameters.pose, std::get<0>(beams_[beam]->channels()).radialWind};
-        Profiles profiles{WindProfile::Calc<TestRange>(inputs, frame->frameTime())};
+        Profiles profiles{AcqSaver::ProfileChannel<TestRange>{std::get<0>(frame->channels()).name,
+            WindProfile::Calc<TestRange>(inputs, frame->frameTime())}};
         Q_EMIT this->profilesReady(profiles);
         AcqSaver::saveWindProfiles(frame, std::move(profiles));
     }
@@ -193,7 +185,7 @@ int main(int argc, char **argv)
         ++radials;
     });
     QObject::connect(&device, &TestDevice::profilesReady, &app, [&](const TestDevice::Profiles &result) {
-        const auto &profile = std::get<0>(result);
+        const auto &profile = std::get<0>(result).profile;
         // 第 0 束 100 m 起、30 m 门距，60° 仰角：高度起点 100·sin60°、层距 30·sin60°。
         if (!profile || profile->size() != 2 || std::abs(profile->start() - 100 * std::sin(std::numbers::pi / 3)) > 1e-9
             || std::abs(profile->step() - 30 * std::sin(std::numbers::pi / 3)) > 1e-9) qFatal("wind profile differs");

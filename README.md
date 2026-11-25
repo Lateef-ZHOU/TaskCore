@@ -298,7 +298,11 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 ### 采集卡数据的保存
 
-`AcqSaver` 只有两个入口，均为 detached 线程逐段写 JSON，官邸不参与：`saveFrame` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveWindProfiles` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
+`AcqSaver::WindChannel<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
+
+`AcqSaver::ProfileChannel<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
+
+两个保存入口在独立线程中逐段写 JSON。`saveFrame` 每帧写 `<保存根>/<会话>/<帧时间>.json`，`saveWindProfiles` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。会话目录按本地开始时间精确到秒，文件名与 JSON 帧时间按本地采集时间精确到毫秒；跨午夜仍沿用本轮的会话目录。
 
@@ -318,7 +322,7 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 `AcqSaver` 创建会话目录，把最终文件名交给文档。后台写入期间，读取方可能看到部分内容；进程退出时也可能留下空文件或半份 JSON。后台线程通过 `std::osyncstream(std::cerr)` 报告失败。建目录失败时记录目录、目标文件和系统原因；文档保存返回 `false` 时记录目标文件路径。
 
-`saveFrame` 只接收 `std::shared_ptr<const C>`，C 满足 DAQCollectorLike；完成帧从消费链到保存线程始终使用只读份额，不再兼容可写份额的模板推导或在入口转换类型。DAQDevice 直接提交帧与风廓线，由 AcqSaver 的两个入口统一检查 saveRoot；为空时返回，不启动写盘线程。保存格式、独立线程及退出不排空策略不变。
+`saveFrame` 只接收 `std::shared_ptr<const C>`，C 满足 DAQCollectorLike；完成帧从消费链到保存线程始终使用只读份额，不再兼容可写份额的模板推导或在入口转换类型。采集卡官邸直接提交帧与风廓线，由 AcqSaver 的两个入口统一检查 saveRoot；为空时返回，不启动写盘线程。保存格式、独立线程及退出不排空策略不变。
 
 验证：`saving_contract` 编译期检查只读入口，运行时检查帧 JSON 与风廓线 JSON 的字段、通道顺序、null 缺测和风向换算；`processing_contract` 检查收包线程完成标准处理、主线程按通道发信号与四束反演。
 
@@ -330,7 +334,7 @@ GMBFamily / DAQFamily 是纯 C++ 族接口，继承 FamilyBase<Request, Collecto
 
 RunAwaiter 成功汇总时，将设备引用、按值请求参数和只读 Collector 份额复制到结果槽，再移动交给协程；不复制 Collector 内的采集数组。DAQDevice 显式包含族接口与共同实现所在的 FamilyBase.h，不借用等待器的间接包含。
 
-DAQCollector 只提供参数、帧时刻及收集契约。官邸自有通道结果类型和 Frame 元组，收包线程凑齐字节后直接生成结果并判齐，再由 CAS 摘槽；径向风/CNR 由官邸调用共享算法生成。主线程 onConsume 按通道发信号、提交 detached 保存、维护最近四束环，并在同步点按通道 RangeType 反演风廓线；没有独立 DAQ 处理线程、统一通道包装或启动交接。
+DAQCollector 只提供参数、帧时刻及收集契约。官邸按保存通道类型组装自己的 Frame 元组，收包线程凑齐字节后直接生成结果并判齐，再由 CAS 摘槽；径向风/CNR 由官邸调用共享算法生成。主线程 onConsume 按通道发信号、提交 detached 保存、维护最近四束环，并在同步点按通道 RangeType 反演风廓线。
 
 末端析构首句执行 PreDestruction；DAQ 先取消本层单卡协程，再接续 Device 同步关闭 Handle、撤运行槽及锁，保护尚在的派生成员。中间层析构不重复调用预析构。处理期间占住收包循环，耗时计入看门狗等待，关闭也要等当前处理结束；大帧、多卡场景的耗时余量尚需实测。
 

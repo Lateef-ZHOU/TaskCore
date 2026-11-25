@@ -14,11 +14,9 @@
 #include <memory>
 #include <limits>
 #include <numbers>
-#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 #include <ranges>
 
@@ -38,7 +36,7 @@ concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector
 //
 //   · 每帧一个 JSON：<root>/<会话>/<帧时间>.json，功率谱、径向风与 CNR 合并；
 //   · 风廓线同构：  <root>/<会话>/profile_<同步帧时间>.json。
-//   键名英文；常规数值 6 位有效数字，逐点坐标 17 位；缺测（NaN / 无朝向）写 null；通道顺序与名称取自采集帧。
+//   键名英文；常规数值 6 位有效数字，逐点坐标 17 位；缺测（NaN / 无朝向）写 null。两种文件按各自通道顺序写出名称和结果。
 //
 // 入口起 detached 线程即返回，线程按值持只读份额；逐段流式写出，不在内存里整体构造 JSON。
 // 保存入口统一检查 saveRoot，空时不启动写盘线程。进程退出不等待保存线程，目标文件可能只写入一部分。
@@ -46,6 +44,23 @@ concept SavableDAQCollector = DAQCollectorLike<C> && requires(const C &collector
 class AcqSaver
 {
 public:
+    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+    struct WindChannel
+    {
+        using RangeType = Range;
+        std::string name;
+        std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
+        std::shared_ptr<const Array1D<Range>> radialWind;
+        std::shared_ptr<const Array1D<Range>> cnr;
+    };
+
+    template<MappingLike Range>
+    struct ProfileChannel
+    {
+        std::string name;
+        std::shared_ptr<const WindProfileFrame<Range>> profile;
+    };
+
     // sessionDir 只吃 run 级参数（一轮采集共用一个目录），由编排层算好经 Collector 上下文递下；
     // 帧级文件名由帧时刻现算。
     [[nodiscard]] static std::string sessionDir(const RxTime sessionTime, const std::string &tag)
@@ -69,8 +84,12 @@ public:
     static void saveFrame(std::shared_ptr<const C> frame, std::string card)
     {
         if (!frame || !frame->parameters.saveRoot) return;
+        // 只复制保存所需的名称与份额，绘图用的去本底谱随官邸结果释放。
+        auto channels = std::apply([](const auto &...ch) {
+            return std::tuple{WindChannel(ch)...};
+        }, frame->channels());
         std::thread([context = frame->parameters, at = frame->frameTime(),
-                     channels = frame->channels(), card = std::move(card)] {
+                     channels = std::move(channels), card = std::move(card)] {
             std::apply([&](const auto &...ch) {
                 writeDocument(context, at, &card, AcqJson::JsonArray<sizeof...(ch)>{{channelObject(ch)...}});
             }, channels);
@@ -78,23 +97,18 @@ public:
     }
 
     // 同步点的一组风廓线落盘；线程只保留上下文、同步帧时刻和结果份额，不延长 Collector 寿命。
-    template <SavableDAQCollector C, class... Ranges>
+    template <DAQCollectorLike C, MappingLike... Ranges>
     static void saveWindProfiles(std::shared_ptr<const C> frame,
-        std::tuple<std::shared_ptr<const TimedArray1D<Ranges, std::optional<LinAlg::Vec3>>>...> channels)
+        std::tuple<ProfileChannel<Ranges>...> channels)
     {
         if (!frame || !frame->parameters.saveRoot
-            || !std::apply([](const auto &...p) { return (bool(p) || ...); }, channels)) return;
-        auto names = std::apply([](const auto &...ch) {
-            return std::array<std::string, sizeof...(ch)>{(ch.name ? ch.name : "")...};
-        }, frame->channels());
-        std::thread([context = frame->parameters, at = frame->frameTime(), channels = std::move(channels), names = std::move(names)] {
+            || !std::apply([](const auto &...ch) { return (bool(ch.profile) || ...); }, channels)) return;
+        std::thread([context = frame->parameters, at = frame->frameTime(), channels = std::move(channels)] {
             writeDocument(context, at, nullptr, StreamedArray{[&](const auto &element) {
-                std::size_t index = 0;
-                const auto addProfile = [&](const auto &profile) {
-                    const auto i = index++;
-                    return !profile || element(profileObject(*profile, i < names.size() ? names[i] : ""));
+                const auto addProfile = [&](const auto &channel) {
+                    return !channel.profile || element(profileObject(channel));
                 };
-                return std::apply([&](const auto &...profile) { return (addProfile(profile) && ...); }, channels);
+                return std::apply([&](const auto &...ch) { return (addProfile(ch) && ...); }, channels);
             }});
         }).detach();
     }
@@ -264,17 +278,15 @@ private:
         }
     }
 
-    template<class Channel>
-    static std::shared_ptr<AcqJson::JsonValue> channelObject(const Channel &channel)
+    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+    static std::shared_ptr<AcqJson::JsonValue> channelObject(const WindChannel<Range, Frequency, Wind> &channel)
     {
         using namespace AcqJson;
-        using Spectrum = std::remove_cvref_t<decltype(*channel.spectrum)>;
-        using Range = typename Spectrum::RowAxisType;
         auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
-        auto frequency = axisFields<typename Spectrum::ColumnAxisType>("startFreq", "freqStep", "freqs");
-        auto wind = axisFields<typename Spectrum::WindType>("startWind", "windStep", "winds");
+        auto frequency = axisFields<Frequency>("startFreq", "freqStep", "freqs");
+        auto wind = axisFields<Wind>("startWind", "windStep", "winds");
         return std::make_shared<JsonObject<10>>(std::array{
-            field("name", JsonString{channel.name ? channel.name : ""}),
+            field("name", JsonString{channel.name}),
             std::move(range[0]), std::move(range[1]), std::move(frequency[0]), std::move(frequency[1]),
             std::move(wind[0]), std::move(wind[1]),
             field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
@@ -287,10 +299,11 @@ private:
         });
     }
 
-    template<class Range>
-    static auto profileObject(const TimedArray1D<Range, std::optional<LinAlg::Vec3>> &profile, std::string name)
+    template<MappingLike Range>
+    static auto profileObject(const ProfileChannel<Range> &channel)
     {
         using namespace AcqJson;
+        const auto &profile = *channel.profile;
         auto [height, step] = [&profile]() -> std::array<JsonMember, 2> {
             if constexpr (Range::uniform) {
                 return {field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
@@ -302,7 +315,7 @@ private:
         }();
         const auto winds = profile.values();
         return JsonObject<6>{{
-            field("name", JsonString{std::move(name)}), std::move(height), std::move(step),
+            field("name", JsonString{channel.name}), std::move(height), std::move(step),
             field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
                 if (!wind) return std::numeric_limits<double>::quiet_NaN();
                 double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;

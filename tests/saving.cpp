@@ -144,25 +144,13 @@ using SavedAWind = LinearMapping<-1.1625, 0.775, 4>;
 using SavedASpectrum = Grid2D<SavedARange, SavedAFrequency, SavedAWind>;
 
 template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-struct SavedChannel
-{
-    using RangeType = Range;
-    const char *name;
-    std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
-    std::shared_ptr<const Grid2D<Range, Frequency, Wind>> denoised;
-    [[nodiscard]] const std::shared_ptr<const Grid2D<Range, Frequency, Wind>> &displaySpectrum() const noexcept { return spectrum; }
-    std::shared_ptr<const Array1D<Range>> radialWind;
-    std::shared_ptr<const Array1D<Range>> cnr;
-};
-
-template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-[[nodiscard]] SavedChannel<Range, Frequency, Wind> makeSavedChannel(std::unique_ptr<Grid2D<Range, Frequency, Wind>> values, const char *name)
+[[nodiscard]] AcqSaver::WindChannel<Range, Frequency, Wind> makeSavedChannel(std::unique_ptr<Grid2D<Range, Frequency, Wind>> values, const char *name)
 {
     auto radial = RadialWindCalculation::Calc(*values);
-    return {name, std::move(values), nullptr, std::move(radial.ws), std::move(radial.cnr)};
+    return {name, std::move(values), std::move(radial.ws), std::move(radial.cnr)};
 }
 
-using SavedAChannel = SavedChannel<SavedARange, SavedAFrequency, SavedAWind>;
+using SavedAChannel = AcqSaver::WindChannel<SavedARange, SavedAFrequency, SavedAWind>;
 constexpr double savedBSecondGate = 15.123456789012345;
 constexpr std::array<double, 3> savedBEdges() { return {0.0, savedBSecondGate, 75.0}; }
 using SavedBRange = NonLinearMapping<savedBEdges>;
@@ -173,7 +161,7 @@ struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
     [[nodiscard]] static double interpolate(double) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
 };
 using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency, MissingWind>;
-using SavedBChannel = SavedChannel<SavedBRange, SavedAFrequency, MissingWind>;
+using SavedBChannel = AcqSaver::WindChannel<SavedBRange, SavedAFrequency, MissingWind>;
 // 轴的有效性由映射类型自己校验；这里直接验证表检查本身。
 static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 75.0}));
 static_assert(MappingDetail::monotonic(std::array{75.0, 15.0, 0.0}));
@@ -209,7 +197,7 @@ using SingleBinRange = LinearMapping<0.0, 15.0, 10>;
 using SingleBinFrequency = LinearMapping<0.0, 1.0, 1>;
 using SingleBinWind = LinearMapping<-1.1625, 0.775, 1>;
 using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency, SingleBinWind>;
-using SingleBinChannel = SavedChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
+using SingleBinChannel = AcqSaver::WindChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
 class SingleBinFrame final : public DAQCollector
 {
 public:
@@ -303,12 +291,12 @@ int main(int argc, char **argv)
     auto mixedResult = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
     (*mixedResult)[1] = LinAlg::Vec3(1, 0, 2);
     AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(mixedSource)),
-        std::tuple{std::shared_ptr<const WindProfileFrame<SavedBRange>>{},
-                   std::shared_ptr<const WindProfileFrame<SavedBRange>>(std::move(mixedResult))});
+        std::tuple{AcqSaver::ProfileChannel<SavedARange>{"A", {}},
+                   AcqSaver::ProfileChannel<SavedBRange>{"mixed-profile-result", std::move(mixedResult)}});
     const auto mixed = readCompleted(root.filePath("mixed-profile/profile_" + stem + ".json"))
         .value("channels").toArray()[0].toObject();
     const auto mixedHeights = mixed.value("heights").toArray();
-    check(!mixed.contains("heightStep") && mixedHeights.size() == 2 && mixedHeights[0].toDouble(-1) == 0
+    check(mixed.value("name").toString() == "mixed-profile-result" && !mixed.contains("heightStep") && mixedHeights.size() == 2 && mixedHeights[0].toDouble(-1) == 0
               && mixedHeights[1].toDouble() == savedBSecondGate * 0.5
               && mixed.value("verticalSpeed").toArray()[0].isNull()
               && mixed.value("verticalSpeed").toArray()[1].toDouble() == 2,
@@ -348,7 +336,8 @@ int main(int argc, char **argv)
     (*filling)[3] = LinAlg::Vec3::Zeros();
     const std::shared_ptr<const WindProfileFrame<ProfileRange>> frozen = std::move(filling);
     const auto unit = frozen;
-    AcqSaver::saveWindProfiles(frame, std::tuple{std::shared_ptr<const WindProfileFrame<ProfileRange>>{}, unit});
+    AcqSaver::saveWindProfiles(frame, std::tuple{AcqSaver::ProfileChannel<ProfileRange>{"A", {}},
+        AcqSaver::ProfileChannel<ProfileRange>{"B", unit}});
     const auto profile = readCompleted(root.filePath(sessionName + "/profile_" + stem + ".json"));
     const auto first = profile.value("channels").toArray()[0].toObject();
     check(profile.value("frame").toObject().value("session").toString() == sessionName
@@ -383,7 +372,7 @@ int main(int argc, char **argv)
     (*result)[1] = LinAlg::Vec3(0, -3, 0);
     (*result)[3] = LinAlg::Vec3::Zeros();
     std::shared_ptr<const WindProfileFrame<ProfileRange>> onlyResult = std::move(result);
-    AcqSaver::saveWindProfiles(std::move(sourceFrame), std::tuple{decltype(onlyResult){}, std::move(onlyResult)});
+    AcqSaver::saveWindProfiles(std::move(sourceFrame), std::tuple{AcqSaver::ProfileChannel<ProfileRange>{"B", std::move(onlyResult)}});
     check(sourceWeak.expired() && destroyedHere.load(), "profile saver retained Collector or destroyed it off-thread");
     const auto independent = readCompleted(root.filePath("released/profile_" + stem + ".json"));
     const auto independentInfo = independent.value("frame").toObject();
@@ -474,7 +463,7 @@ int main(int argc, char **argv)
     auto occupiedFrame = std::make_shared<SavedFrame>(DAQParameters(TestKey(), 1, std::nullopt, saveRoot, "occupied", true));
     check(occupiedFrame->feed(payload, at), "occupied frame did not complete");
     const auto fileFailure = captureSaveError([&] {
-        AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{unit});
+        AcqSaver::saveWindProfiles(std::shared_ptr<const SavedFrame>(std::move(occupiedFrame)), std::tuple{AcqSaver::ProfileChannel<ProfileRange>{"A", unit}});
     });
     check(fileFailure == "Cannot save acquisition file: " + occupiedPath.toStdString() + "\n",
           "file save failure did not report the target path");
