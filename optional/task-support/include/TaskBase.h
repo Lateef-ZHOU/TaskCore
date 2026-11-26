@@ -89,7 +89,7 @@ public:
         return true;
     }
 
-    // 初次进度在急启动协程落槽前发出，装槽期间也算运行中。
+    // 从试锁到首次恢复返回，锁通知和初次进度都可能同步回读运行状态。
     [[nodiscard]] bool running() const { return starting_ || (coro_ && !coro_->done()); }
     [[nodiscard]] std::optional<RxTime> startedAt() const { return startedAt_; }
 
@@ -156,8 +156,13 @@ public Q_SLOTS:
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), *gmb, std::move(picked), std::move(targets),
                                       accumSec, std::move(saveRoot))));
+        const bool acquired = coro_->start();
         starting_ = false;
-        const bool acquired = coro_->locked();
+        if (!acquired)
+        {
+            coro_.reset();
+            Q_EMIT logMessage("设备被占用或未连接，任务未启动");
+        }
         refreshRunState();
         return acquired;
     }
@@ -270,6 +275,6 @@ private:
     Phase phase_ = Phase::Idle;
     QString scopeText_;
     std::optional<RxTime> startedAt_;
-    bool starting_ = false; // 急启动落槽期间，不是关停状态。
+    bool starting_ = false; // 试锁及首次恢复期间，允许同步通知回读 running()。
     std::unique_ptr<DeviceCoro> coro_; // 最先析构，覆盖基类自身状态的寿命。
 };
