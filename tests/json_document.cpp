@@ -46,10 +46,10 @@ void run(const fs::path &directory)
     const auto target = directory / name;
     { std::ofstream(target, std::ios::binary) << "previous longer contents"; }
     std::optional<int> reading;
-    auto samples = std::make_unique<JsonArray<2>>(std::array<std::shared_ptr<JsonValue>, 2>{
+    auto samples = std::make_shared<const JsonArray<2>>(std::array<std::shared_ptr<JsonValue>, 2>{
         std::make_shared<FailingValue>(reading), std::make_shared<JsonInteger>(0)});
     const JsonDocument<2> document{{JsonMember{"sample", std::move(samples)},
-                                    JsonMember{"after", std::make_unique<JsonBool>(true)}}};
+                                    JsonMember{"after", std::make_shared<const JsonBool>(true)}}};
     check(!document.save(directory), "directory accepted as an output file");
     check(!document.save(directory / "missing" / name), "missing parent directory accepted");
     check(!document.save(target), "interrupted document reported success");

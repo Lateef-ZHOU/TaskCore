@@ -208,7 +208,7 @@ private:
     template<std::derived_from<AcqJson::JsonValue> Value>
     static AcqJson::JsonMember field(std::string key, Value value)
     {
-        return {std::move(key), std::make_unique<Value>(std::move(value))};
+        return {std::move(key), std::make_shared<const Value>(std::move(value))};
     }
 
     static std::string utf8Path(const std::filesystem::path &path)

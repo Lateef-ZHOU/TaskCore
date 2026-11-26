@@ -12,6 +12,8 @@
 #include <rapidjson/ostreamwrapper.h>
 #include <rapidjson/writer.h>
 
+#include "ObjectPolicy.h"
+
 namespace AcqJson {
 using Writer = rapidjson::Writer<rapidjson::OStreamWrapper>;
 
@@ -76,18 +78,25 @@ private:
     std::array<std::shared_ptr<JsonValue>, N> elements_;
 };
 
-struct JsonMember final
+class JsonMember final
 {
-    const std::string key;
-    std::unique_ptr<JsonValue> value;
+    std::string key_;
+
+public:
+    JsonMember() = default;
+    JsonMember(std::string key, std::shared_ptr<const JsonValue> node = {})
+        : key_(std::move(key)), value(std::move(node)) {}
+
+    std::shared_ptr<const JsonValue> value;
 
     [[nodiscard]] bool write(Writer &out) const
     {
         if (!value) return true;
-        const auto length = textLength(key.size());
-        return length && out.Key(key.data(), *length) && value->write(out);
+        const auto length = textLength(key_.size());
+        return length && out.Key(key_.data(), *length) && value->write(out);
     }
 };
+static_assert(ValueObject<JsonMember>);
 
 template<std::size_t N>
 struct JsonObject : public JsonValue
