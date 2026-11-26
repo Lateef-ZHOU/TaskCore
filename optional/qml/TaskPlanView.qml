@@ -7,7 +7,7 @@ import QtQuick.Layouts
 
 RowLayout {
     id: page
-    required property var task
+    required property taskRunState runState
     required property var plan
     required property var settings
     readonly property var gimbal: settings.gimbal
@@ -107,7 +107,7 @@ RowLayout {
             order: page.preview.order
             pathStyle: page.pathStyle
             slipRing: page.preview.slipRing
-            current: page.task.currentBeam
+            current: page.runState.currentBeam
 
             gridColor: palette.midlight
             rimColor: palette.mid
@@ -189,7 +189,7 @@ RowLayout {
                         Layout.fillWidth: true
                         implicitHeight: row.implicitHeight + 10
                         // 当前束点一层任务色的淡底（与罗盘同一支色）
-                        color: index === page.task.currentBeam ? Qt.alpha(Theme.task, 0.16) : "transparent"
+                        color: index === page.runState.currentBeam ? Qt.alpha(Theme.task, 0.16) : "transparent"
                         RowLayout {
                             id: row
                             anchors.fill: parent
@@ -235,24 +235,24 @@ RowLayout {
                 labelColor: palette.placeholderText
                 Label {
                     text: "●"
-                    color: page.task.running ? Theme.task : palette.placeholderText
+                    color: page.runState.running ? Theme.task : palette.placeholderText
                 }
                 FormLabel {
-                    text: page.task.beamText ? page.task.beamText + " · " + page.task.phaseText : page.task.phaseText
+                    text: page.runState.beamText ? page.runState.beamText + " · " + page.runState.phaseText : page.runState.phaseText
                 }
             }
             InfoRow {
                 caption: qsTr("已采集")
-                text: page.task.deliveredText
+                text: page.runState.deliveredText
             }
             InfoRow {
                 caption: qsTr("拿锁范围")
-                text: page.task.scopeText
+                text: page.runState.scopeText
                 multiline: true
             }
             InfoRow {
                 caption: qsTr("开始于")
-                text: page.task.sinceText
+                text: page.runState.sinceText
             }
         }
     }

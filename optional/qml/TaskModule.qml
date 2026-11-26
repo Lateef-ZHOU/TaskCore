@@ -6,6 +6,8 @@ import Lidar.UI
 ModulePage {
     id: root
     readonly property string kind: "task"
+    property taskRunState runState
+    readonly property bool running: runState.running
     required property var settingsParameters
     required property Section planPage
     mainMinWidth: 560

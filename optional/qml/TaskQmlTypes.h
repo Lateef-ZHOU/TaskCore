@@ -13,3 +13,10 @@ struct TaskBaseQml
     QML_NAMED_ELEMENT(TaskBase)
     QML_UNCREATABLE("可选的任务公共业务")
 };
+
+struct TaskRunStateQml
+{
+    Q_GADGET
+    QML_FOREIGN(TaskRunState)
+    QML_VALUE_TYPE(taskRunState)
+};

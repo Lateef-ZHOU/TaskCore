@@ -18,9 +18,62 @@
 #include <QUrl>
 #include <QVariantMap>
 #include "DeviceCoro.h"
+#include "ObjectPolicy.h"
+#include "RunBase.h"
 #include "DAQFamily/AcqSaver.h"
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
+
+// 一次任务通知的值快照；显示字段只依赖本次通知携带的数据。
+struct TaskRunState final
+{
+    Q_GADGET
+    Q_PROPERTY(bool running READ running CONSTANT)
+    Q_PROPERTY(QString phaseText READ phaseText CONSTANT)
+    Q_PROPERTY(QString beamText READ beamText CONSTANT)
+    Q_PROPERTY(QString deliveredText READ deliveredText CONSTANT)
+    Q_PROPERTY(QString scopeText MEMBER scopeText CONSTANT)
+    Q_PROPERTY(QString sinceText READ sinceText CONSTANT)
+    Q_PROPERTY(int currentBeam MEMBER currentBeam CONSTANT)
+
+public:
+    enum class Phase { Idle, Preparing, Moving, Acquiring };
+    Phase phase = Phase::Idle;
+    int currentBeam = -1;
+    int beamCount = 0;
+    int delivered = 0;
+    QString scopeText = QStringLiteral("—");
+    std::optional<RxTime> startedAt;
+
+    [[nodiscard]] bool running() const noexcept { return phase != Phase::Idle; }
+    [[nodiscard]] QString phaseText() const
+    {
+        switch (phase)
+        {
+        case Phase::Idle: return QStringLiteral("空闲");
+        case Phase::Preparing: return QStringLiteral("准备中");
+        case Phase::Moving: return QStringLiteral("转台前往");
+        case Phase::Acquiring: return QStringLiteral("采集中");
+        }
+        return {};
+    }
+    [[nodiscard]] QString beamText() const
+    {
+        return currentBeam >= 0 && beamCount > 1
+            ? QStringLiteral("第 %1/%2 束").arg(currentBeam + 1).arg(beamCount) : QString{};
+    }
+    [[nodiscard]] QString deliveredText() const
+    {
+        return delivered > 0 ? QStringLiteral("%1 次").arg(delivered) : QStringLiteral("—");
+    }
+    [[nodiscard]] QString sinceText() const
+    {
+        if (!startedAt) return QStringLiteral("—");
+        const auto seconds = std::chrono::floor<std::chrono::seconds>(*startedAt);
+        return QString::fromStdString(std::format("{:%F %T}", std::chrono::current_zone()->to_local(seconds)));
+    }
+};
+static_assert(ValueObject<TaskRunState>);
 
 // 任务族基只管理设备登记、启动校验、协程及运行状态。
 // 可编辑设置由 QML 官邸持有，启动时一次传入；运行期间不回读界面。
@@ -35,13 +88,6 @@ class TaskBase : public QObject
     Q_PROPERTY(QString subtitle READ subtitle CONSTANT)
     Q_PROPERTY(QVariantMap settingsParameters READ settingsParameters CONSTANT)
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
-    Q_PROPERTY(bool running READ running NOTIFY runChanged)
-    Q_PROPERTY(QString phaseText READ phaseText NOTIFY runChanged)
-    Q_PROPERTY(QString beamText READ beamText NOTIFY runChanged)
-    Q_PROPERTY(QString deliveredText READ deliveredText NOTIFY runChanged)
-    Q_PROPERTY(QString scopeText READ scopeText NOTIFY runChanged)
-    Q_PROPERTY(QString sinceText READ sinceText NOTIFY runChanged)
-    Q_PROPERTY(int currentBeam READ currentBeam NOTIFY runChanged)
 
 public:
     using Cards = std::vector<std::reference_wrapper<DAQFamily>>;
@@ -89,7 +135,7 @@ public:
         return true;
     }
 
-    // 从试锁到首次恢复返回，锁通知和初次进度都可能同步回读运行状态。
+    // 供启停准入及挂起后的刷新使用；协程执行中的进度通知直接携带阶段。
     [[nodiscard]] bool running() const { return starting_ || (coro_ && !coro_->done()); }
     [[nodiscard]] std::optional<RxTime> startedAt() const { return startedAt_; }
 
@@ -150,6 +196,8 @@ public Q_SLOTS:
         std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->deviceView()};
         for (DAQFamily &card : picked) devices.emplace_back(card.deviceView());
         auto lock = std::make_unique<DeviceLock>(displayName().toStdString());
+        phase_ = Phase::Preparing;
+        beam_ = -1;
         delivered_ = 0;
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
@@ -177,14 +225,13 @@ public Q_SLOTS:
 Q_SIGNALS:
     void logMessage(const std::string &text) const;
     void deviceRemoved(QObject *device);
-    void runChanged();
+    void runChanged(TaskRunState state);
 
 protected:
-    // 协程退出时排队回读 done，不借用设备状态事件推断任务是否结束。
+    // 排队收尾在执行时读取当前协程；若已重启，发送新任务此时的进度。
     void refreshRunState()
     {
-        if (!running()) { beam_ = -1; phase_ = Phase::Idle; delivered_ = 0; }
-        Q_EMIT runChanged();
+        Q_EMIT runChanged(running() ? activeState() : TaskRunState{});
     }
     using GmbOrders = RunAwaiter<GMBFamily>::Orders;
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
@@ -229,42 +276,18 @@ protected:
     }
 
 private:
-    enum class Phase { Idle, Moving, Acquiring };
+    using Phase = TaskRunState::Phase;
     void step(const int beam, const Phase phase, const std::string &message)
     {
         beam_ = beam;
         phase_ = phase;
         Q_EMIT logMessage(message);
-        Q_EMIT runChanged();
+        Q_EMIT runChanged(activeState());
     }
-    [[nodiscard]] QString phaseText() const
+    [[nodiscard]] TaskRunState activeState() const
     {
-        if (!running()) return QStringLiteral("空闲");
-        switch (phase_)
-        {
-        case Phase::Moving: return QStringLiteral("转台前往");
-        case Phase::Acquiring: return QStringLiteral("采集中");
-        case Phase::Idle: return QStringLiteral("准备中");
-        }
-        return {};
+        return {phase_, beam_, beamCount(), delivered_, scopeText_, startedAt_};
     }
-    [[nodiscard]] QString beamText() const
-    {
-        return running() && beam_ >= 0 && beamCount() > 1
-            ? QStringLiteral("第 %1/%2 束").arg(beam_ + 1).arg(beamCount()) : QString();
-    }
-    [[nodiscard]] QString deliveredText() const
-    {
-        return delivered_ > 0 ? QStringLiteral("%1 次").arg(delivered_) : QStringLiteral("—");
-    }
-    [[nodiscard]] QString scopeText() const { return running() ? scopeText_ : QStringLiteral("—"); }
-    [[nodiscard]] QString sinceText() const
-    {
-        if (!running() || !startedAt_) return QStringLiteral("—");
-        const auto seconds = std::chrono::floor<std::chrono::seconds>(*startedAt_);
-        return QString::fromStdString(std::format("{:%F %T}", std::chrono::current_zone()->to_local(seconds)));
-    }
-    [[nodiscard]] int currentBeam() const { return running() ? beam_ : -1; }
 
     static constexpr int kSettleMin = 2, kSettleMax = 600;
     // 登记表只存设备的 QObject 身份：机制对象先同步撤单，再由 QObject::destroyed 移除身份；
