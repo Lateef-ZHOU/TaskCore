@@ -306,7 +306,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 任务会话与采集帧分别记录自己的系统墙钟时间点（`RxTime`）。任务与设备页测试均调用 `AcqSaver::sessionDir(deviceName, sessionTime)` 取得完整目录名，例如 `Cdl510K_20261126_092000`。目录名写入 `frame.session`。文件名取本地帧时间，精确到毫秒，例如 `wind_20261126_092005_007.json` 和 `profile_20261126_092005_007.json`。JSON 的 `frame.frameTime` 为 `2026-11-26 09:20:05.007`。跨午夜仍沿用本轮的会话目录。
 
-保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `bool write(Writer&) const`。对象和数组遇到首个写出失败的子节点就返回 `false`，后续兄弟节点不再写入。字符串、空值、布尔值、整数、对象和数组都公开继承它。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。`save` 返回 `bool`。打开失败、节点写出失败或关闭后流状态出错均返回 `false`，成功返回 `true`。每次调用 `save` 都就地构造局部 Writer。它借用本次输出流，在关闭文件前析构。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
+保存端的 [JsonDocument.h](include/DAQFamily/JsonDocument.h) 用抽象基类 `JsonValue` 约定纯虚 `bool write(Writer&) const`。对象和数组遇到首个写出失败的子节点就返回 `false`，后续兄弟节点不再写入。字符串、空值、布尔值、浮点数、整数、对象和数组都公开继承它。浮点节点 `JsonDouble<Precision>` 按指定有效位数写数，正负零写作 `0`，非有限值写作 `null`。`JsonDocument<N>` 继承根 `JsonObject<N>`，构造时只接收成员。`save(path)` 在函数内创建 `std::ofstream`，以二进制覆盖方式写入最终文件。`save` 返回 `bool`。打开失败、节点写出失败或关闭后流状态出错均返回 `false`，成功返回 `true`。每次调用 `save` 都就地构造局部 Writer。它借用本次输出流，在关闭文件前析构。写出中断时，该路径可保留不完整的 JSON。各节点仅在同步写出期间借用 Writer。
 
 `JsonObject<N>` 以 `std::array<JsonMember, N>` 按值持有成员，按数组顺序写出。`JsonMember` 满足 `ValueObject`。复制或赋值时，字段名按值复制，节点通过 `std::shared_ptr<const JsonValue>` 共享。给副本换一个字段后，原成员仍写出原来的键和值。值指针为空时省略整个字段，显式的 `JsonNull` 写为 `null`。两种文件均在 `frame.card` 写入调用方提供的设备名。朝向未知的帧将 `azimuthDeg` 和 `elevationDeg` 写为 `null`。`JsonArray<N>` 的空槽占一项并写为 `null`。
 

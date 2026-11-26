@@ -62,6 +62,12 @@ std::string serialize(const AcqJson::JsonValue &root)
 void checkJsonNodes()
 {
     using namespace AcqJson;
+    constexpr double fraction = 1.2345678901234567;
+    check(serialize(JsonDouble<6>{fraction}) == "1.23457" && serialize(JsonDouble<17>{fraction}) == "1.2345678901234567",
+          "double root did not use the requested precision");
+    check(serialize(JsonDouble<6>{-0.0}) == "0" && serialize(JsonDouble<17>{std::numeric_limits<double>::infinity()}) == "null"
+          && serialize(JsonDouble<6>{std::numeric_limits<double>::quiet_NaN()}) == "null",
+          "double root did not normalize signed zero or nonfinite values");
     check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
           "integer root lost precision");
     const JsonMember member{"name", std::make_shared<const JsonString>("original")};

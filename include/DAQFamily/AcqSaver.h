@@ -171,23 +171,8 @@ private:
         return std::chrono::current_zone()->to_local(std::chrono::time_point_cast<std::chrono::milliseconds>(at));
     }
 
-    template<int Precision>
-    struct Decimal : AcqJson::JsonValue
-    {
-        explicit Decimal(double number) : value(number) {}
-        double value;
-        [[nodiscard]] bool write(AcqJson::Writer &out) const override
-        {
-            if (!std::isfinite(value)) return out.Null();
-            std::array<char, 32> buffer;
-            const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
-                value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
-            return result.ec == std::errc{}
-                && out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
-        }
-    };
-    using Number = Decimal<6>;
-    using Coordinate = Decimal<std::numeric_limits<double>::max_digits10>;
+    using Number = AcqJson::JsonDouble<6>;
+    using Coordinate = AcqJson::JsonDouble<std::numeric_limits<double>::max_digits10>;
 
     // 保存线程直接遍历大数组和实际存在的风廓线通道。
     template<class Elements>

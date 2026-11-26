@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -7,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 
@@ -51,6 +54,22 @@ struct JsonBool : public JsonValue
     explicit JsonBool(bool flag = false) : value(flag) {}
     bool value;
     [[nodiscard]] bool write(Writer &out) const override { return out.Bool(value); }
+};
+
+template<int Precision>
+struct JsonDouble : public JsonValue
+{
+    explicit JsonDouble(double number) : value(number) {}
+    double value;
+    [[nodiscard]] bool write(Writer &out) const override
+    {
+        if (!std::isfinite(value)) return out.Null();
+        std::array<char, 32> buffer;
+        const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+            value == 0.0 ? 0.0 : value, std::chars_format::general, Precision);
+        return result.ec == std::errc{}
+            && out.RawValue(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()), rapidjson::kNumberType);
+    }
 };
 
 struct JsonInteger : public JsonValue
@@ -149,6 +168,7 @@ static_assert(std::is_abstract_v<JsonValue>);
 static_assert(ValueObject<JsonString>);
 static_assert(ValueObject<JsonNull>);
 static_assert(ValueObject<JsonBool>);
+static_assert(ValueObject<JsonDouble<6>> && ValueObject<JsonDouble<17>>);
 static_assert(ValueObject<JsonInteger>);
 static_assert(ValueObject<JsonArray<0>> && ValueObject<JsonArray<1>>);
 static_assert(ValueObject<JsonMember>);
