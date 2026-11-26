@@ -262,7 +262,7 @@ protected:
         // moved 的结果份额在本次同步换算期间保活 Collector，measured 不另复制位形。
         const auto measured = moved[0].result->measured();
         const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt;
-        RunAwaiter<DAQFamily>::Orders orders;
+        RunAwaiter<DAQFamily>::Params params;
         // 参数逐卡经官邸 paramsFor 构造；任一张卡拒绝（原因由型号记录）即交空名单，等待器不挂起、返回空结果。
         for (DAQFamily &card : cards)
         {
@@ -270,9 +270,9 @@ protected:
             auto parameters = card.paramsFor(accumSec, world, saveRoot, AcqSaver::sessionDir(deviceName, sessionTime), sync);
             if (!parameters)
                 return RunAwaiter<DAQFamily>{lock, {}};
-            orders.push_back({card, std::move(*parameters)});
+            params.emplace_back(card, std::move(*parameters));
         }
-        return RunAwaiter<DAQFamily>{lock, std::move(orders)};
+        return RunAwaiter<DAQFamily>{lock, std::move(params)};
     }
 
 private:
