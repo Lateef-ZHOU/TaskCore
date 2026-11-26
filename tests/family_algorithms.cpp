@@ -98,17 +98,17 @@ int main()
     auto &frame = *frameOwner;
     if (frame.start() != 100.0 || frame != now) return 1;
     const WorldModel world(35.0, 60.0);
-    WallClockHistory<std::shared_ptr<const Frame>, [](const std::shared_ptr<const Frame> &profile) -> const std::chrono::system_clock::time_point & { return *profile; }> history2(2);
+    WallClockHistory<WallClockElement<std::shared_ptr<const Frame>>> history2(2);
     auto column = std::shared_ptr<const Frame>(std::move(frameOwner));
     std::weak_ptr<const Frame> old = column;
-    history2.append(column);
+    history2.append({now, column});
     if (history2.at(0).get() != column.get()) return 3;
     column.reset();
-    history2.append(std::make_shared<const Frame>(
-        now + std::chrono::seconds(1), 90.0));
+    const auto secondTime = now + std::chrono::seconds(1);
+    history2.append({secondTime, std::make_shared<const Frame>(secondTime, 90.0)});
     if (history2.size() != 2 || old.expired()) return 4;
-    history2.append(std::make_shared<const Frame>(
-        now + std::chrono::seconds(2), 90.0));
+    const auto thirdTime = now + std::chrono::seconds(2);
+    history2.append({thirdTime, std::make_shared<const Frame>(thirdTime, 90.0)});
     if (history2.size() != 2 || !old.expired() || *history2.at(0) != now + std::chrono::seconds(1)
         || *history2.back() != now + std::chrono::seconds(2)) return 5;
     std::array<WindProfile::Input<ProfileRange<3>>, 4> beams;
