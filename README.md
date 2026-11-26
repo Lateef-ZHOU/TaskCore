@@ -334,7 +334,7 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 ## 继承、请求与线程契约
 
-GMBFamily / DAQFamily 是纯 C++ 族接口，继承 FamilyBase<Request, CollectorBase>。FamilyDevice 同时继承具体 Device 与族接口，统一实现 device() / begin() / stop()；GMBDevice / DAQDevice 实现各族业务，具体官邸为 final Qt 末端。唯一 QObject 来自 Handle，不再另持 Core，也没有 onStream/onConsume 回调成员。
+GMBFamily / DAQFamily 是纯 C++ 族接口，继承 `FamilyBase<Params, CollectorBase>`。FamilyDevice 同时继承具体 Device 与族接口，实现 `deviceView()`、`begin()` 和 `stop()`。任务从非 const 左值族对象借用 `DeviceBase&` 管理设备锁。安装标定经 `deviceView().handleView()` 借用 `const HandleBase&` 发出日志。GMBDevice / DAQDevice 实现各族业务，具体官邸为 final Qt 末端。唯一 QObject 来自 Handle，不再另持 Core，也没有 onStream/onConsume 回调成员。
 
 官邸 paramsFor 校验并返回不可变的 GMBParameters / DAQParameters；协程按设备保存请求，经 begin 交 Device::start。Device 首次启动与看门狗重试都通过 const Params& 构造本型号 Collector，不保留轻量原型或 makeSelf 路径。完成结果以只读族基份额交等待器，具体消费仍保留型号类型。
 

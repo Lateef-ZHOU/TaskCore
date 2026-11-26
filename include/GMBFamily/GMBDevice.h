@@ -13,9 +13,9 @@
 #include "GMBFamily/GMBCollector.h"          // 云台族读口、运动参数与型号收集器（喂位形、判到位 + 驻留）
 
 // 云台族定义标准能力；纯 C++ 旁支，不继承 QObject（唯一 QObject 来自末端继承的 Handle）。
-// 模板层同时继承具体 Device 与本类，持有唯一安装姿态；编排只持族引用，通过 device() 使用锁，
+// 模板层同时继承具体 Device 与本类，持有唯一安装姿态；编排只持族引用，通过 deviceView() 使用锁，
 // 不认识具体 Handle 或 Collector。Qt 属性、信号和 QML 入口由末端官邸声明。
-// 请求为运动参数（协程按束保存），账本元素为 GMBCollector；begin / stop / device() 由 FamilyBase 声明。
+// 请求为运动参数（协程按束保存），账本元素为 GMBCollector；begin / stop / deviceView() 由 FamilyBase 声明。
 class GMBFamily : public FamilyBase<GMBParameters, GMBCollector>, protected GMBParamsKey
 {
 public:
@@ -56,13 +56,13 @@ public:
     // 世界朝向）。两次之间若被人改掉，去程回程用的是两份标定，风廓线里混进一束错参考系的数据，
     // 而且不响。
     // 空令牌 = "我不持锁"：设备未被锁占用时允许写入，即使手动定位的 run 仍在运行；有人持锁时拒绝空令牌。
-    // 失败日志经 device().handle().logMessage() 直达具体 Handle 的同名信号，保持原失败提示行为。
+    // 失败日志经 deviceView().handleView().logMessage() 直达具体 Handle 的同名信号，保持原失败提示行为。
     [[nodiscard]] bool setMounting(const WorldModel &zeroPose,
                                    const std::shared_ptr<const DeviceLock> &lock)
     {
-        if (!device().lockMatches(lock))
+        if (!deviceView().lockMatches(lock))
         {
-            device().handle().logMessage("设备正被占用，安装标定未写入");
+            deviceView().handleView().logMessage("设备正被占用，安装标定未写入");
             return false;
         }
         mounting_ = zeroPose;

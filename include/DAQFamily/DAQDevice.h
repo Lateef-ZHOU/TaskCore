@@ -16,9 +16,9 @@
 #include "RunBase.h"    // DoneFn<C> / DeviceLock / CollectorLike
 
 // 采集卡族定义标准能力；纯 C++ 旁支，不继承 QObject（唯一 QObject 来自末端继承的 Handle）。
-// 模板层同时继承具体 Device 与本类；编排只持族引用，通过 device() 使用锁，不认识具体 Handle 或 Collector。
+// 模板层同时继承具体 Device 与本类；编排只持族引用，通过 deviceView() 使用锁，不认识具体 Handle 或 Collector。
 // Collector 在收包线程收齐末包时完成标准处理；主线程发显示信号、提交独立线程保存，并反演风廓线。
-// 请求为采集参数（协程按卡保存），账本元素为 DAQCollector；begin / stop / device() 由 FamilyBase 声明。
+// 请求为采集参数（协程按卡保存），账本元素为 DAQCollector；begin / stop / deviceView() 由 FamilyBase 声明。
 class DAQFamily : public FamilyBase<DAQParameters, DAQCollector>, protected DAQParamsKey
 {
 public:
