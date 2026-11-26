@@ -44,12 +44,10 @@ void check(bool ok, const char *message)
 }
 
 struct UnrelatedWriter { bool write(AcqJson::Writer &) const { return true; } };
-static_assert(std::is_abstract_v<AcqJson::JsonValue>);
 static_assert(!std::derived_from<AcqJson::JsonMember, AcqJson::JsonValue>);
 static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::shared_ptr<const AcqJson::JsonValue>>);
 static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::shared_ptr<const UnrelatedWriter>>);
 static_assert(std::derived_from<AcqJson::JsonDocument<1>, AcqJson::JsonObject<1>>);
-static_assert(!std::is_copy_constructible_v<AcqJson::JsonDocument<1>> && !std::is_move_constructible_v<AcqJson::JsonDocument<1>>);
 
 void checkJsonNodes()
 {

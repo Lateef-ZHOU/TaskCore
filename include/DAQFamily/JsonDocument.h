@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include <rapidjson/ostreamwrapper.h>
@@ -96,7 +97,6 @@ public:
         return length && out.Key(key_.data(), *length) && value->write(out);
     }
 };
-static_assert(ValueObject<JsonMember>);
 
 template<std::size_t N>
 struct JsonObject : public JsonValue
@@ -144,5 +144,15 @@ public:
 private:
     using JsonObject<N>::write;
 };
+
+static_assert(std::is_abstract_v<JsonValue>);
+static_assert(ValueObject<JsonString>);
+static_assert(ValueObject<JsonNull>);
+static_assert(ValueObject<JsonBool>);
+static_assert(ValueObject<JsonInteger>);
+static_assert(ValueObject<JsonArray<0>> && ValueObject<JsonArray<1>>);
+static_assert(ValueObject<JsonMember>);
+static_assert(ValueObject<JsonObject<0>> && ValueObject<JsonObject<1>>);
+static_assert(StationaryObject<JsonDocument<0>> && StationaryObject<JsonDocument<1>>);
 
 } // namespace AcqJson
