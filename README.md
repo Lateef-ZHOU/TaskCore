@@ -300,7 +300,7 @@ TaskModule 接收两个 `list<QtObject>`（云台与采集卡设备本身），�
 
 `AcqSaver::WindChannel<Range, Frequency, Wind>` 持有通道名、原谱、径向风与 CNR 的只读份额。CDL5、HFNL 和 LidarQ 在此基础上持有绘图用的去本底谱，仿真卡直接使用公共类型。保存线程只取得公共字段。
 
-`AcqSaver::ProfileChannel<Range>` 将通道名与反演后的只读风廓线帧放在一起。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
+`AcqSaver::ProfileChannel<Range>` 持有通道名和 `std::shared_ptr<const WindProfileFrame<Range>>`。帧的时间基类记录测量时刻，`saveProfile` 显式接收的同步时刻用于文件名和 JSON 的 `frameTime`。官邸用同一组结果通知绘图并提交保存。保存按传入顺序跳过空风廓线，名称随各自的结果写出。
 
 两个保存入口在独立线程中逐段写 JSON。`saveWind` 每帧写 `<保存根>/<设备_会话时间>/wind_<帧时间>.json`，`saveProfile` 在同步点写 `profile_<同步时间>.json`。每通道写名称、`startRange`/`rangeStep`、`startFreq`/`freqStep`、`startWind`/`windStep`（非线性映射改写 `ranges`/`freqs`/`winds` 逐点数组）、功率谱（行 = 门）、径向风与 CNR；风廓线写 `startHeight`/`heightStep`（非线性写 `heights`）与逐层水平风向、水平风速、垂直风速。非有限值写 `null`。
 

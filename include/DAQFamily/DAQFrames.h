@@ -13,10 +13,9 @@
 #include "DataArrays.h"
 #include "GMBFamily/GimbalModel.h"
 
-// DAQ 侧对绘图库容器的具体化：风廓线帧 = 带墙钟时间的一维风矢量数组。
-// 容器与轴由绘图库提供，这里只把元素类型定下来，不另造数据布局。
+// DAQ 反演、绘图和保存共用同一风廓线帧，距离映射在编译期确定。
 template<MappingLike Range>
-using WindProfileFrame = TimedArray1D<Range, std::optional<LinAlg::Vec3>>;
+using WindProfileFrame = TimedArray1D<Range>;
 
 // ============================================================
 // RadialWindCalculation — 功率谱 → 逐距离点的径向风速 + CNR
@@ -85,7 +84,7 @@ namespace WindProfile
 
     // 反演直接生成带到料时刻的只读整帧；层数组属于该帧，失败返回空份额。
     template<MappingLike Range>
-    [[nodiscard]] std::shared_ptr<const TimedArray1D<Range, std::optional<LinAlg::Vec3>>> Calc(std::span<const Input<Range>> beams,
+    [[nodiscard]] std::shared_ptr<const WindProfileFrame<Range>> Calc(std::span<const Input<Range>> beams,
         std::chrono::system_clock::time_point at)
     {
         const int N = static_cast<int>(beams.size());
@@ -142,7 +141,7 @@ namespace WindProfile
         meanEl /= N;
         const double sinEl = std::sin(meanEl);
         if (!(sinEl > 0.0)) return {};
-        auto result = std::make_shared<TimedArray1D<Range, std::optional<LinAlg::Vec3>>>(at, sinEl);
+        auto result = std::make_shared<WindProfileFrame<Range>>(at, sinEl);
         const double *pinvU = Pinv.data() + 0 * N;
         const double *pinvV = Pinv.data() + 1 * N;
         const double *pinvW = Pinv.data() + 2 * N;

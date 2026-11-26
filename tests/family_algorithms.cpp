@@ -96,9 +96,9 @@ int main()
     auto frameOwner = std::make_shared<Frame>(now, 1.0);
     (*frameOwner)[0] = LinAlg::Vec3{1,2,3};
     auto &frame = *frameOwner;
-    if (frame.start() != 100.0 || frame.at != now) return 1;
+    if (frame.start() != 100.0 || frame != now) return 1;
     const WorldModel world(35.0, 60.0);
-    WallClockHistory<std::shared_ptr<const Frame>, [](const std::shared_ptr<const Frame> &profile) { return profile->at; }> history2(2);
+    WallClockHistory<std::shared_ptr<const Frame>, [](const std::shared_ptr<const Frame> &profile) -> const std::chrono::system_clock::time_point & { return *profile; }> history2(2);
     auto column = std::shared_ptr<const Frame>(std::move(frameOwner));
     std::weak_ptr<const Frame> old = column;
     history2.append(column);
@@ -109,14 +109,14 @@ int main()
     if (history2.size() != 2 || old.expired()) return 4;
     history2.append(std::make_shared<const Frame>(
         now + std::chrono::seconds(2), 90.0));
-    if (history2.size() != 2 || !old.expired() || history2.at(0)->at != now + std::chrono::seconds(1)
-        || history2.back()->at != now + std::chrono::seconds(2)) return 5;
+    if (history2.size() != 2 || !old.expired() || *history2.at(0) != now + std::chrono::seconds(1)
+        || *history2.back() != now + std::chrono::seconds(2)) return 5;
     std::array<WindProfile::Input<ProfileRange<3>>, 4> beams;
     for (int i = 0; i < 4; ++i)
         beams[i] = {WorldModel(90.0 * i, 30.0), wind<ProfileRange<3>>({1, 2, 3})};
     // 30° 仰角：高度 = 斜距 / 2；起点 0、门距 15 m。
     const auto column3 = WindProfile::Calc<ProfileRange<3>>(beams, now);
-    if (!column3 || column3->at != now || column3->start() != 0 || std::abs((column3->start() + 2 * column3->step()) - 15) > 1e-9
+    if (!column3 || *column3 != now || column3->start() != 0 || std::abs((column3->start() + 2 * column3->step()) - 15) > 1e-9
         || std::abs(column3->values()[2]->z() - 6) > 1e-9) return 7;
     // 不同网格不能装入同一输入；缺失实测份额仍拒绝反演。
     beams[3].ws.reset();
