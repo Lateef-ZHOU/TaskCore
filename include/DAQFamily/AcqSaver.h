@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
@@ -47,6 +48,9 @@ public:
         std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
         std::shared_ptr<const Array1D<Range>> radialWind;
         std::shared_ptr<const Array1D<Range>> cnr;
+
+        // 要求 spectrum 有值；返回对象持有写出所需的只读份额。
+        [[nodiscard]] auto makeJsonObject() const;
     };
 
     template<MappingLike Range>
@@ -54,6 +58,9 @@ public:
     {
         std::string name;
         std::shared_ptr<const WindProfileFrame<Range>> profile;
+
+        // 要求 profile 有值；返回对象可在通道销毁后写出。
+        [[nodiscard]] auto makeJsonObject() const;
     };
 
     [[nodiscard]] static std::string sessionDir(const std::string &deviceName, const RxTime sessionTime)
@@ -78,7 +85,7 @@ public:
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "wind", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
-                    return ((ch.spectrum && element(channelObject(ch))) && ...);
+                    return ((ch.spectrum && element(ch.makeJsonObject())) && ...);
                 }, data);
             }});
         }).detach();
@@ -92,7 +99,7 @@ public:
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "profile", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
-                    return ((!ch.profile || element(profileObject(ch))) && ...);
+                    return ((!ch.profile || element(ch.makeJsonObject())) && ...);
                 }, data);
             }});
         }).detach();
@@ -270,59 +277,62 @@ private:
             return std::array{field(pointsKey, numberArray<Coordinate>(std::move(points)))};
         }
     }
-
-    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-    static auto channelObject(const WindChannel<Range, Frequency, Wind> &channel)
-    {
-        using namespace AcqJson;
-        return objectFromFields(
-            std::array{field("name", JsonString{channel.name})},
-            axisFields<Range>("startRange", "rangeStep", "ranges"),
-            axisFields<Frequency>("startFreq", "freqStep", "freqs"),
-            axisFields<Wind>("startWind", "windStep", "winds"),
-            std::array{
-                field("spectrum", StreamedArray{[spectrum = channel.spectrum](const auto &row) {
-                    for (int gate = 0; gate < Range::count; ++gate)
-                        if (!row(numberArray<Sample>(spectrum->row(gate)))) return false;
-                    return true;
-                }}),
-                field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(channel.radialWind)}),
-                field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(channel.cnr)})
-            });
-    }
-
-    template<MappingLike Range>
-    static auto profileObject(const ProfileChannel<Range> &channel)
-    {
-        using namespace AcqJson;
-        // 保存任务持有整帧，下面的视图只在本次同步写出期间借用它。
-        const auto &profile = *channel.profile;
-        auto height = [&profile] {
-            if constexpr (Range::uniform) {
-                return std::array{field("startHeight", Number{profile.start()}), field("heightStep", Number{profile.step()})};
-            } else {
-                const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
-                auto heights = gates | std::views::transform([&profile](std::size_t gate) { return profile.position(gate); });
-                return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
-            }
-        }();
-        const auto winds = profile.values();
-        return objectFromFields(
-            std::array{field("name", JsonString{channel.name})}, std::move(height),
-            std::array{
-                field("horizontalDirectionDeg", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                    if (!wind) return std::numeric_limits<double>::quiet_NaN();
-                    double from = std::atan2(-wind->x(), -wind->y()) * 180.0 / std::numbers::pi;
-                    if (from < 0.0) from += 360.0;
-                    if (from >= 360.0) from -= 360.0;
-                    return from;
-                }))),
-                field("horizontalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                    return wind ? std::hypot(wind->x(), wind->y()) : std::numeric_limits<double>::quiet_NaN();
-                }))),
-                field("verticalSpeed", numberArray<Sample>(winds | std::views::transform([](const auto &wind) {
-                    return wind ? wind->z() : std::numeric_limits<double>::quiet_NaN();
-                })))
-            });
-    }
 };
+
+template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+auto AcqSaver::WindChannel<Range, Frequency, Wind>::makeJsonObject() const
+{
+    using namespace AcqJson;
+    assert(spectrum);
+    return objectFromFields(
+        std::array{field("name", JsonString{name})},
+        axisFields<Range>("startRange", "rangeStep", "ranges"),
+        axisFields<Frequency>("startFreq", "freqStep", "freqs"),
+        axisFields<Wind>("startWind", "windStep", "winds"),
+        std::array{
+            field("spectrum", StreamedArray{[frame = spectrum](const auto &row) {
+                for (int gate = 0; gate < Range::count; ++gate)
+                    if (!row(numberArray<Sample>(frame->row(gate)))) return false;
+                return true;
+            }}),
+            field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(radialWind)}),
+            field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(cnr)})
+        });
+}
+
+template<MappingLike Range>
+auto AcqSaver::ProfileChannel<Range>::makeJsonObject() const
+{
+    using namespace AcqJson;
+    assert(profile);
+    auto height = [this] {
+        if constexpr (Range::uniform) {
+            return std::array{field("startHeight", Number{profile->start()}), field("heightStep", Number{profile->step()})};
+        } else {
+            const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+            auto heights = gates | std::views::transform([frame = profile](std::size_t gate) { return frame->position(gate); });
+            return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
+        }
+    }();
+    const auto component = [this](auto project) {
+        return StreamedArray{[frame = profile, project](const auto &element) {
+            for (const auto &wind : *frame) {
+                const double value = wind ? project(*wind) : std::numeric_limits<double>::quiet_NaN();
+                if (!element(Sample{value})) return false;
+            }
+            return true;
+        }};
+    };
+    return objectFromFields(
+        std::array{field("name", JsonString{name})}, std::move(height),
+        std::array{
+            field("horizontalDirectionDeg", component([](const auto &wind) {
+                double from = std::atan2(-wind.x(), -wind.y()) * 180.0 / std::numbers::pi;
+                if (from < 0.0) from += 360.0;
+                if (from >= 360.0) from -= 360.0;
+                return from;
+            })),
+            field("horizontalSpeed", component([](const auto &wind) { return std::hypot(wind.x(), wind.y()); })),
+            field("verticalSpeed", component([](const auto &wind) { return wind.z(); }))
+        });
+}

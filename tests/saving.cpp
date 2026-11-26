@@ -21,6 +21,7 @@
 #include <vector>
 #include <string>
 #include <span>
+#include <QByteArray>
 #include <QChar>
 #include <QCoreApplication>
 #include <QDir>
@@ -49,16 +50,18 @@ static_assert(std::same_as<decltype(AcqJson::JsonMember::value), std::shared_ptr
 static_assert(!std::is_constructible_v<AcqJson::JsonMember, std::string, std::shared_ptr<const UnrelatedWriter>>);
 static_assert(std::derived_from<AcqJson::JsonDocument<1>, AcqJson::JsonObject<1>>);
 
+std::string serialize(const AcqJson::JsonValue &root)
+{
+    std::ostringstream text;
+    rapidjson::OStreamWrapper stream(text);
+    AcqJson::Writer out(stream);
+    check(root.write(out), "JSON node serialization failed");
+    return text.str();
+}
+
 void checkJsonNodes()
 {
     using namespace AcqJson;
-    const auto serialize = [](const JsonValue &root) {
-        std::ostringstream text;
-        rapidjson::OStreamWrapper stream(text);
-        Writer out(stream);
-        check(root.write(out), "JSON node serialization failed");
-        return text.str();
-    };
     check(serialize(JsonInteger{9007199254740993LL}) == "9007199254740993",
           "integer root lost precision");
     const JsonMember member{"name", std::make_shared<const JsonString>("original")};
@@ -253,6 +256,47 @@ using ProfileB = AcqSaver::ProfileChannel<SavedBRange>;
 static_assert(WindChannels<DisplayChannel, SavedBChannel> && ProfileChannels<ProfileA, ProfileB>);
 static_assert(!WindChannels<SavedAChannel, ProfileB> && !ProfileChannels<ProfileA, SavedBChannel>);
 
+static_assert(std::same_as<decltype(std::declval<const SavedAChannel &>().makeJsonObject()), AcqJson::JsonObject<10>>);
+static_assert(std::same_as<decltype(std::declval<const SavedBChannel &>().makeJsonObject()), AcqJson::JsonObject<9>>);
+static_assert(std::same_as<decltype(std::declval<const ProfileA &>().makeJsonObject()), AcqJson::JsonObject<6>>);
+static_assert(std::same_as<decltype(std::declval<const ProfileB &>().makeJsonObject()), AcqJson::JsonObject<5>>);
+
+void checkChannelObjects(RxTime at)
+{
+    auto spectrum = std::make_shared<SavedASpectrum>();
+    auto radial = std::make_shared<Array1D<SavedARange>>();
+    auto cnr = std::make_shared<Array1D<SavedARange>>();
+    (*spectrum)[0] = 11;
+    (*radial)[0] = -2;
+    (*cnr)[0] = 3;
+    const std::weak_ptr spectrumOwner = spectrum;
+    const std::weak_ptr radialOwner = radial;
+    const std::weak_ptr cnrOwner = cnr;
+    {
+        const auto object = SavedAChannel{"wind", std::move(spectrum), std::move(radial), std::move(cnr)}.makeJsonObject();
+        check(!spectrumOwner.expired() && !radialOwner.expired() && !cnrOwner.expired(), "wind object lost its frames");
+        const auto json = QJsonDocument::fromJson(QByteArray::fromStdString(serialize(object))).object();
+        check(json.value("name").toString() == "wind" && json.value("spectrum").toArray().at(0).toArray().at(0).toDouble() == 11
+              && json.value("radialWind").toArray().at(0).toDouble() == -2 && json.value("cnr").toArray().at(0).toDouble() == 3,
+              "wind object changed after channel destruction");
+    }
+    check(spectrumOwner.expired() && radialOwner.expired() && cnrOwner.expired(), "wind object did not release its frames");
+
+    auto profile = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
+    (*profile)[1] = LinAlg::Vec3(-5, 0, 2);
+    const std::weak_ptr profileOwner = profile;
+    {
+        const auto object = ProfileB{"profile", std::move(profile)}.makeJsonObject();
+        check(!profileOwner.expired(), "profile object lost its frame");
+        const auto json = QJsonDocument::fromJson(QByteArray::fromStdString(serialize(object))).object();
+        check(json.value("name").toString() == "profile" && json.value("heights").toArray() == QJsonArray{0, savedBSecondGate * 0.5}
+              && json.value("horizontalDirectionDeg").toArray() == QJsonArray{QJsonValue::Null, 90}
+              && json.value("horizontalSpeed").toArray() == QJsonArray{QJsonValue::Null, 5}
+              && json.value("verticalSpeed").toArray() == QJsonArray{QJsonValue::Null, 2}, "profile object changed after channel destruction");
+    }
+    check(profileOwner.expired(), "profile object did not release its frame");
+}
+
 // 存盘测试不经设备：自行派生通行证造参数（通行证只防误用，不防刻意派生）。
 struct TestKey : DAQParamsKey { TestKey() {} };
 static constexpr unsigned char payload[] = {'x'};
@@ -271,6 +315,7 @@ int main(int argc, char **argv)
     const auto midnight = current_zone()->to_sys(local_days{year{2026}/November/21});
     const auto sessionTime = midnight - milliseconds{1};
     const RxTime at = midnight + milliseconds{7} + microseconds{999};
+    checkChannelObjects(at);
     const auto frameFile = QString::fromStdString(AcqSaver::fileName("wind", at));
     const auto profileFile = QString::fromStdString(AcqSaver::fileName("profile", at));
     const QString sessionName = QStringLiteral("Card_20261120_235959");
