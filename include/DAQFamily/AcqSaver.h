@@ -54,20 +54,26 @@ public:
         {
             using namespace AcqJson;
             assert(spectrum);
-            return objectFromFields(
-                std::array{field("name", JsonString{name})},
-                axisFields<Range>("startRange", "rangeStep", "ranges"),
-                axisFields<Frequency>("startFreq", "freqStep", "freqs"),
-                axisFields<Wind>("startWind", "windStep", "winds"),
-                std::array{
-                    field("spectrum", StreamedArray{[frame = spectrum](const auto &row) {
-                        for (int gate = 0; gate < Range::count; ++gate)
-                            if (!row(numberArray<Sample>(frame->row(gate)))) return false;
-                        return true;
-                    }}),
-                    field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(radialWind)}),
-                    field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(cnr)})
-                });
+            auto range = axisFields<Range>("startRange", "rangeStep", "ranges");
+            auto frequency = axisFields<Frequency>("startFreq", "freqStep", "freqs");
+            auto wind = axisFields<Wind>("startWind", "windStep", "winds");
+            std::array data{
+                field("spectrum", StreamedArray{[frame = spectrum](const auto &row) {
+                    for (int gate = 0; gate < Range::count; ++gate)
+                        if (!row(numberArray<Sample>(frame->row(gate)))) return false;
+                    return true;
+                }}),
+                field("radialWind", JsonNumber<Range::count, Sample>{Array1D<Range>::shareValues(radialWind)}),
+                field("cnr", JsonNumber<Range::count, Number>{Array1D<Range>::shareValues(cnr)})
+            };
+            std::array<JsonMember, 1 + range.size() + frequency.size() + wind.size() + data.size()> members{
+                field("name", JsonString{name})
+            };
+            auto next = std::ranges::move(range, members.begin() + 1).out;
+            next = std::ranges::move(frequency, next).out;
+            next = std::ranges::move(wind, next).out;
+            std::ranges::move(data, next);
+            return JsonObject{std::move(members)};
         }
     };
 
@@ -100,18 +106,20 @@ public:
                     return true;
                 }};
             };
-            return objectFromFields(
-                std::array{field("name", JsonString{name})}, std::move(height),
-                std::array{
-                    field("horizontalDirectionDeg", component([](const auto &wind) {
-                        double from = std::atan2(-wind.x(), -wind.y()) * 180.0 / std::numbers::pi;
-                        if (from < 0.0) from += 360.0;
-                        if (from >= 360.0) from -= 360.0;
-                        return from;
-                    })),
-                    field("horizontalSpeed", component([](const auto &wind) { return std::hypot(wind.x(), wind.y()); })),
-                    field("verticalSpeed", component([](const auto &wind) { return wind.z(); }))
-                });
+            std::array data{
+                field("horizontalDirectionDeg", component([](const auto &wind) {
+                    double from = std::atan2(-wind.x(), -wind.y()) * 180.0 / std::numbers::pi;
+                    if (from < 0.0) from += 360.0;
+                    if (from >= 360.0) from -= 360.0;
+                    return from;
+                })),
+                field("horizontalSpeed", component([](const auto &wind) { return std::hypot(wind.x(), wind.y()); })),
+                field("verticalSpeed", component([](const auto &wind) { return wind.z(); }))
+            };
+            std::array<JsonMember, 1 + height.size() + data.size()> members{field("name", JsonString{name})};
+            const auto next = std::ranges::move(height, members.begin() + 1).out;
+            std::ranges::move(data, next);
+            return JsonObject{std::move(members)};
         }
     };
 
@@ -306,15 +314,6 @@ private:
         }};
         if (!document.save(target))
             std::osyncstream(std::cerr) << "Cannot save acquisition file: " << utf8Path(target) << std::endl;
-    }
-
-    // 每组只构造实际存在的成员；各组的长度在编译期相加。
-    template<std::size_t... Counts>
-    static auto objectFromFields(std::array<AcqJson::JsonMember, Counts> &&...groups)
-    {
-        return std::apply([](auto &&...members) {
-            return AcqJson::JsonObject{std::array{std::move(members)...}};
-        }, std::tuple_cat(std::move(groups)...));
     }
 
     template<MappingLike Axis>
