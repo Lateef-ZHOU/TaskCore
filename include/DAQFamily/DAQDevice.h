@@ -98,7 +98,7 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, const DeviceCoro::DeviceList devices, const DAQParameters parameters)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, const DAQParameters parameters)
     {
         if (!lock) co_return;
         std::string destination = "，不落盘";
@@ -114,7 +114,7 @@ private:
         while (true)
         {
             Q_EMIT this->logMessage(std::format("开始采集（累积 {} 秒）{}", parameters.accumSec, destination));
-            const auto framed = co_await RunAwaiter<DAQFamily>{lock, devices, parameters};
+            const auto framed = co_await RunAwaiter<DAQFamily>{lock, *this, parameters};
             if (framed.empty())
             {
                 Q_EMIT this->logMessage("采集失败 / 设备断开 / 已取消");

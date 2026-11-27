@@ -90,7 +90,7 @@ class TaskBase : public QObject
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
 
 public:
-    using Cards = std::vector<std::reference_wrapper<DAQFamily>>;
+    using Cards = RunAwaiter<DAQFamily>::Devices;
     explicit TaskBase(QObject *parent = nullptr) : QObject(parent) {}
 
     [[nodiscard]] virtual QString displayName() const = 0;
@@ -193,8 +193,8 @@ public Q_SLOTS:
             if (!parameters) return false;
             targets.push_back(std::move(*parameters));
         }
-        DeviceCoro::DeviceList devices{gmb->deviceView()};
-        for (DAQFamily &card : picked) devices.emplace_back(card.deviceView());
+        DeviceCoro::DeviceList lockDevices{gmb->deviceView()};
+        for (DAQFamily &card : picked) lockDevices.emplace_back(card.deviceView());
         auto lock = std::make_unique<DeviceLock>(displayName().toStdString());
         phase_ = Phase::Preparing;
         beam_ = -1;
@@ -202,7 +202,8 @@ public Q_SLOTS:
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
-        coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), std::move(targets),
+        coro_.reset(new DeviceCoro(run(std::move(lock), std::move(lockDevices), *gmb, std::move(picked),
+                                      std::move(targets),
                                       accumSec, std::move(saveRoot))));
         starting_ = false;
         if (coro_->done())
@@ -230,7 +231,7 @@ protected:
         Q_EMIT runChanged(running() ? activeState() : TaskRunState{});
     }
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
-    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList,
+    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, GMBFamily &gimbal, Cards cards,
                           std::vector<GMBParameters> targets, int,
                           std::optional<std::filesystem::path>) = 0;
 
@@ -242,34 +243,33 @@ protected:
     void completeBeam() noexcept { ++delivered_; }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBFamily> moveTo(const std::shared_ptr<DeviceLock> &lock,
-        const DeviceCoro::DeviceList &devices, const GMBParameters &parameters, const int beam)
+        GMBFamily &gimbal, const GMBParameters &parameters, const int beam)
     {
         const auto &target = parameters.target;
         step(beam, Phase::Moving,
              std::format("转台 前往 (水平 {:.2f}°, 俯仰 {:.2f}°)...", target.pan(), target.tilt()));
-        return RunAwaiter<GMBFamily>{lock, devices, parameters};
+        return RunAwaiter<GMBFamily>{lock, gimbal, parameters};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        const DeviceCoro::DeviceList &devices, const RunAwaiter<GMBFamily>::Results &moved, const int beam, const int accumSec,
+        const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Results &moved,
+        const int beam, const int accumSec,
         const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
-        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", devices.size() - 1, saveRoot ? "（落盘）" : "（不落盘）"));
+        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
         const auto measured = moved.front()->measured();
-        const auto &gimbal = dynamic_cast<const GMBFamily &>(devices.front().get());
         const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
         RunAwaiter<DAQFamily>::Params params;
         // 参数逐卡经官邸 paramsFor 构造；任一张卡拒绝（原因由型号记录）即交空名单，等待器不挂起、返回空结果。
-        // 启动名单首项是唯一的转台，其余为按选择顺序试锁的采集卡。
-        for (std::size_t i = 1; i < devices.size(); ++i)
+        params.reserve(cards.size());
+        for (DAQFamily &card : cards)
         {
-            auto &card = dynamic_cast<DAQFamily &>(devices[i].get());
             const auto deviceName = dynamic_cast<const QObject &>(card).objectName().toStdString();
             auto parameters = card.paramsFor(accumSec, world, saveRoot, AcqSaver::sessionDir(deviceName, sessionTime), sync);
             if (!parameters)
-                return RunAwaiter<DAQFamily>{lock, devices, RunAwaiter<DAQFamily>::Params{}};
+                return RunAwaiter<DAQFamily>{lock, cards, RunAwaiter<DAQFamily>::Params{}};
             params.push_back(std::move(*parameters));
         }
-        return RunAwaiter<DAQFamily>{lock, devices, std::move(params)};
+        return RunAwaiter<DAQFamily>{lock, cards, std::move(params)};
     }
 
 private:
