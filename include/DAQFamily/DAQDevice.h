@@ -89,7 +89,7 @@ public:
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
         testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(*parameters))));
-        if (!testCoro_->start())
+        if (!testCoro_->accepted())
         {
             testCoro_.reset();
             Q_EMIT this->logMessage("设备已被占用或未连接");
@@ -101,8 +101,9 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, std::vector<std::reference_wrapper<DeviceBase>>, const DAQParameters parameters)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, const DAQParameters parameters)
     {
+        const auto [lock, devices] = co_await DeviceCoro::Current{};
         std::string destination = "，不落盘";
         if (parameters.saveRoot)
         {

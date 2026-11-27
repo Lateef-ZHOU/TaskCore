@@ -193,7 +193,7 @@ public Q_SLOTS:
             if (!parameters) return false;
             targets.push_back(std::move(*parameters));
         }
-        std::vector<std::reference_wrapper<DeviceBase>> devices{gmb->deviceView()};
+        DeviceCoro::DeviceList devices{gmb->deviceView()};
         for (DAQFamily &card : picked) devices.emplace_back(card.deviceView());
         auto lock = std::make_unique<DeviceLock>(displayName().toStdString());
         phase_ = Phase::Preparing;
@@ -202,9 +202,9 @@ public Q_SLOTS:
         scopeText_ = scope.join(QStringLiteral("；"));
         // DeviceCoro 不可移动，同类型 prvalue 直接构造；不能用 make_unique 转发。
         starting_ = true;
-        coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), *gmb, std::move(picked), std::move(targets),
+        coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), std::move(targets),
                                       accumSec, std::move(saveRoot))));
-        const bool acquired = coro_->start();
+        const bool acquired = coro_->accepted();
         starting_ = false;
         if (!acquired)
         {
@@ -235,8 +235,8 @@ protected:
     }
     using GmbOrders = RunAwaiter<GMBFamily>::Orders;
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
-    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, std::vector<std::reference_wrapper<DeviceBase>>,
-                          GMBFamily &, Cards, std::vector<GMBParameters> targets, int,
+    virtual DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList,
+                          std::vector<GMBParameters> targets, int,
                           std::optional<std::filesystem::path>) = 0;
 
     // 本函数只重置协程持有者，不额外发通知；取消链可同步恢复协程收尾、撤单并产生日志或通知。
@@ -255,17 +255,19 @@ protected:
         return RunAwaiter<GMBFamily>{lock, parameters};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        GMBFamily &gmb, const Cards &cards, const GmbOrders &moved, const int beam, const int accumSec,
+        const DeviceCoro::DeviceList &devices, const GmbOrders &moved, const int beam, const int accumSec,
         const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
-        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
+        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", devices.size() - 1, saveRoot ? "（落盘）" : "（不落盘）"));
         // moved 的结果份额在本次同步换算期间保活 Collector，measured 不另复制位形。
         const auto measured = moved[0].result->measured();
-        const auto world = measured ? std::optional{gmb.worldOf(*measured)} : std::nullopt;
+        const auto world = measured ? std::optional{moved.front().dev.worldOf(*measured)} : std::nullopt;
         RunAwaiter<DAQFamily>::Params params;
         // 参数逐卡经官邸 paramsFor 构造；任一张卡拒绝（原因由型号记录）即交空名单，等待器不挂起、返回空结果。
-        for (DAQFamily &card : cards)
+        // 启动名单首项是唯一的转台，其余为按选择顺序试锁的采集卡。
+        for (std::size_t i = 1; i < devices.size(); ++i)
         {
+            auto &card = dynamic_cast<DAQFamily &>(devices[i].get());
             const auto deviceName = dynamic_cast<const QObject &>(card).objectName().toStdString();
             auto parameters = card.paramsFor(accumSec, world, saveRoot, AcqSaver::sessionDir(deviceName, sessionTime), sync);
             if (!parameters)
@@ -298,6 +300,6 @@ private:
     Phase phase_ = Phase::Idle;
     QString scopeText_;
     std::optional<RxTime> startedAt_;
-    bool starting_ = false; // 试锁及首次恢复期间，允许同步通知回读 running()。
+    bool starting_ = false; // 试锁及同步启动期间，允许同步通知回读 running()。
     std::unique_ptr<DeviceCoro> coro_; // 最先析构，覆盖基类自身状态的寿命。
 };
