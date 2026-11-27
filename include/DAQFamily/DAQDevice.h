@@ -101,9 +101,9 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, const DAQParameters parameters)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, const DAQParameters parameters)
     {
-        const auto [lock, devices] = co_await DeviceCoro::Current{};
+        if (!lock) co_return;
         std::string destination = "，不落盘";
         if (parameters.saveRoot)
         {
