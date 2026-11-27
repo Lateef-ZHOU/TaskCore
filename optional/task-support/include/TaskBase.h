@@ -152,6 +152,7 @@ public Q_SLOTS:
         }
         // 停稳与速度在启动时固定；启动预检构造完整云台参数集合，协程不再接受未验证的原始目标。
         Cards picked;
+        RunAwaiter<DAQFamily>::Params prepared;
         QStringList scope{QString::fromStdString(gmb->deviceView().displayName + " · " + gmb->deviceView().subtitle)};
         for (auto *object : cards)
         {
@@ -160,8 +161,9 @@ public Q_SLOTS:
                 || std::ranges::any_of(picked, [card](const auto &entry) { return &entry.get() == card; })) {
                 Q_EMIT logMessage("采集卡未登记或重复选择，任务未启动"); return false;
             }
-            // 发令前按型号预验累积时间；朝向与会话逐束确定，再由 paramsFor 构造完整请求。
-            if (!card->paramsFor(accumSec, std::nullopt, std::nullopt, {}, false)) return false;
+            auto parameters = card->paramsFor(accumSec);
+            if (!parameters) return false;
+            prepared.push_back(std::move(parameters));
             picked.emplace_back(*card);
             const auto &device = card->deviceView();
             scope << QString::fromStdString(device.displayName + " · " + device.subtitle);
@@ -184,14 +186,16 @@ public Q_SLOTS:
             Q_EMIT logMessage("世界角参数无效：束数不符或角度不是有限数");
             return false;
         }
-        std::vector<GMBParameters> targets;
+        std::vector<Target> targets;
         targets.reserve(worldAzimuths.size());
         for (const double azimuth : worldAzimuths)
         {
-            auto parameters = gmb->paramsFor(gmb->gimbalOf(WorldModel(azimuth, worldElevation)),
+            const auto pose = gmb->gimbalOf(WorldModel(azimuth, worldElevation));
+            auto parameters = gmb->paramsFor(pose,
                 std::chrono::seconds(settleSec), panSpeed, tiltSpeed);
             if (!parameters) return false;
-            targets.push_back(std::move(*parameters));
+            targets.push_back({std::format("转台 前往 (水平 {:.2f}°, 俯仰 {:.2f}°)...", pose.pan(), pose.tilt()),
+                               std::move(parameters)});
         }
         DeviceCoro::DeviceList lockDevices{gmb->deviceView()};
         for (DAQFamily &card : picked) lockDevices.emplace_back(card.deviceView());
@@ -204,7 +208,7 @@ public Q_SLOTS:
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(lock), std::move(lockDevices), *gmb, std::move(picked),
                                       std::move(targets),
-                                      accumSec, std::move(saveRoot))));
+                                      std::move(prepared), std::move(saveRoot))));
         starting_ = false;
         if (coro_->done())
             coro_.reset();
@@ -225,6 +229,12 @@ Q_SIGNALS:
     void runChanged(TaskRunState state);
 
 protected:
+    struct Target
+    {
+        std::string message; // 预检时生成该束的定位日志
+        std::shared_ptr<GMBParameters> parameters;
+    };
+
     // 排队收尾在执行时读取当前协程；若已重启，发送新任务此时的进度。
     void refreshRunState()
     {
@@ -232,7 +242,7 @@ protected:
     }
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
     virtual DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList, GMBFamily &gimbal, Cards cards,
-                          std::vector<GMBParameters> targets, int,
+                          std::vector<Target> targets, RunAwaiter<DAQFamily>::Params,
                           std::optional<std::filesystem::path>) = 0;
 
     // 本函数只重置协程持有者，不额外发通知；取消链可同步恢复协程收尾、撤单并产生日志或通知。
@@ -243,31 +253,24 @@ protected:
     void completeBeam() noexcept { ++delivered_; }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBFamily> moveTo(const std::shared_ptr<DeviceLock> &lock,
-        GMBFamily &gimbal, const GMBParameters &parameters, const int beam)
+        GMBFamily &gimbal, const Target &order, const int beam)
     {
-        const auto &target = parameters.target;
-        step(beam, Phase::Moving,
-             std::format("转台 前往 (水平 {:.2f}°, 俯仰 {:.2f}°)...", target.pan(), target.tilt()));
-        return RunAwaiter<GMBFamily>{lock, gimbal, parameters};
+        step(beam, Phase::Moving, order.message);
+        return RunAwaiter<GMBFamily>{lock, gimbal, order.parameters};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Results &moved,
-        const int beam, const int accumSec,
+        const int beam, RunAwaiter<DAQFamily>::Params params,
         const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
         const auto measured = moved.front()->measured();
         const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
-        RunAwaiter<DAQFamily>::Params params;
-        // 参数逐卡经官邸 paramsFor 构造；任一张卡拒绝（原因由型号记录）即交空名单，等待器不挂起、返回空结果。
-        params.reserve(cards.size());
-        for (DAQFamily &card : cards)
+        // 每束复用启动时逐卡签发的预参，begin 同步复制本次实参，保存目录由该卡身份和本次会话时间决定。
+        for (std::size_t i = 0; i < params.size(); ++i)
         {
-            const auto deviceName = dynamic_cast<const QObject &>(card).objectName().toStdString();
-            auto parameters = card.paramsFor(accumSec, world, saveRoot, AcqSaver::sessionDir(deviceName, sessionTime), sync);
-            if (!parameters)
-                return RunAwaiter<DAQFamily>{lock, cards, RunAwaiter<DAQFamily>::Params{}};
-            params.push_back(std::move(*parameters));
+            const auto name = dynamic_cast<const QObject &>(cards[i].get()).objectName().toStdString();
+            params[i]->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
         }
         return RunAwaiter<DAQFamily>{lock, cards, std::move(params)};
     }

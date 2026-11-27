@@ -87,7 +87,7 @@ public:
     using Frame = std::tuple<TestChannel>;
     [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
-    explicit TestCollector(const DAQParameters &p) : DAQCollector(p) {}
+    explicit TestCollector(const DAQSnapshot &p) : DAQCollector(p) {}
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
     int timeoutMs() const override { return 0; }
     [[nodiscard]] QThread *processedOn() const noexcept { return processedOn_; }
@@ -120,11 +120,10 @@ public:
     TestDevice() : DAQDevice("test", {}, nullptr) {}
     ~TestDevice() override { PreDestruction(); }
     // 测试型号接受 1~10 秒。
-    std::optional<DAQParameters> paramsFor(int accumSec, std::optional<WorldModel> pose, std::optional<std::filesystem::path> saveRoot,
-                                           std::string sessionDir, bool sync) const override
+    std::shared_ptr<DAQParameters> paramsFor(int accumSec) const override
     {
-        if (accumSec < 1 || accumSec > 10) return std::nullopt;
-        return DAQParameters(*this, accumSec, std::move(pose), std::move(saveRoot), std::move(sessionDir), sync);
+        if (accumSec < 1 || accumSec > 10) return {};
+        return this->parametersForModel(accumSec);
     }
     std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; }
 Q_SIGNALS:
@@ -138,10 +137,10 @@ private:
         const auto card = this->objectName().toStdString();
         AcqSaver::saveWind(frame->frameTime(), card, frame->parameters, std::get<0>(frame->channels()));
         beams_.push_back(frame);
-        if (!frame->parameters.sync || !beams_.full()) return;
+        if (!frame->parameters.runtime.sync || !beams_.full()) return;
         std::array<WindProfile::Input<TestRange>, WindProfile::kBeams> inputs;
         for (std::size_t beam = 0; beam < inputs.size(); ++beam)
-            inputs[beam] = {beams_[beam]->parameters.pose, std::get<0>(beams_[beam]->channels()).radialWind};
+            inputs[beam] = {beams_[beam]->parameters.runtime.pose, std::get<0>(beams_[beam]->channels()).radialWind};
         Profiles profiles{AcqSaver::ProfileChannel<TestRange>{std::get<0>(frame->channels()).name,
             WindProfile::Calc<TestRange>(inputs, frame->frameTime())}};
         Q_EMIT this->profilesReady(profiles);
@@ -156,6 +155,12 @@ private:
         DAQDevice::PreDestruction();
     }
 };
+template<class P> concept HasAccumulation = requires(P &p) { p.accumSec; };
+template<class P> concept ChangesAccumulation = requires(P &p) { p.accumSec = 2; };
+static_assert(!HasAccumulation<DAQParameters> && HasAccumulation<DAQModelParameters<TestCollector>>);
+static_assert(!ChangesAccumulation<DAQModelParameters<TestCollector>>);
+template<class D> concept StartsRaw = requires(D &d, const DAQSnapshot &s) { d.start(s, {}, {}); };
+static_assert(!StartsRaw<TestDevice>);
 static_assert(!std::derived_from<DAQFamily, QObject> && std::derived_from<TestDevice, TestHandle>);
 
 template<class Predicate> bool until(Predicate predicate)
@@ -194,19 +199,30 @@ int main(int argc, char **argv)
     });
     if (!device.open(Parameters{std::make_shared<Transport>()}) || !until([&] { return device.isOpen(); })) return 1;
     // 四个方位各一帧，第四帧带同步位：前三帧不反演，第四帧对满环反演一次。
+    TestDevice issuer;
+    const auto parameters = issuer.paramsFor(1);
+    if (!parameters) return 6;
+    struct OtherModel {};
+    struct TestKey : DAQParamsKey { TestKey() {} };
+    const DAQModelParameters<OtherModel> other(TestKey{}, 1);
+    if (device.begin(other, {}, {})) return 7;
     for (int i = 0; i < 4; ++i) {
-        const auto parameters = *device.paramsFor(1, WorldModel(i * 90.0, 60.0), std::nullopt, "s", i == 3);
-        if (!device.begin(parameters, [&](auto frame) {
+        parameters->runtime = {WorldModel(i * 90.0, 60.0), std::nullopt, "s", i == 3};
+        if (!device.begin(*parameters, [&](auto frame) {
             const auto typed = std::dynamic_pointer_cast<const TestCollector>(frame);
             if (!typed || !typed->settled() || typed->processedOn() == app.thread() || QThread::currentThread() != app.thread())
                 qFatal("frame was not processed on the receive thread before completion");
             if (std::get<0>(typed->channels()).spectrum != notifiedSpectrum.lock()) qFatal("signal copied the spectrum");
+            if (typed->parameters.runtime.sessionDir != "s" || typed->parameters.runtime.sync != (i == 3))
+                qFatal("submitted frame followed subsequent draft changes");
             ++completed;
-        }, {}) || !until([&] { return completed == i + 1 && radials == i + 1; })) return 2;
+        }, {})) return 2;
+        parameters->runtime = {};
+        if (!until([&] { return completed == i + 1 && radials == i + 1; })) return 2;
         if (profiles != (i == 3 ? 1 : 0)) return 3;
     }
     // 越出型号范围的参数在 paramsFor 处拦下，造不出参数，也就到不了 begin。
-    if (device.paramsFor(11, std::nullopt, std::nullopt, {}, false)) return 5;
+    if (device.paramsFor(11)) return 5;
     if (spectra != 4) return 4;
     device.startTest(11, false, {}, "rejected");
     if (device.holder()) return 6;

@@ -19,6 +19,7 @@
 class GMBFamily : public FamilyBase<GMBParameters, GMBCollector>, protected GMBParamsKey
 {
 public:
+    template<class Model> using ModelParams = GMBModelParameters<Model>;
 
     // ── pcap 读取政策：**族级常量** ──────────────────────────────
     // 住族基而不是型号宪法：这两个数由**本族的流量形状**决定，不由型号决定——任何一台
@@ -100,7 +101,7 @@ public:
     // 越出本台行程或速度不合本型号协议时返回空并记录原因；成功返回规范化（量化/去速度）的参数，
     // 不造 Collector、不发令。这是造出 GMBParameters 的唯一入口：型号以 *this 出示通行证。
     // 任务协程发令前对全部波束调用，任一为空即拒绝启动；世界角先经 gimbalOf 换算。
-    [[nodiscard]] virtual std::optional<GMBParameters> paramsFor(const PanTiltModel &target,
+    [[nodiscard]] virtual std::shared_ptr<GMBParameters> paramsFor(const PanTiltModel &target,
         std::chrono::milliseconds hold, double panSpeed, double tiltSpeed) const = 0;
 
     // 世界角 → 云台位形（反解）：R_云台 = R_安装⁻¹ · R_世界(目标)，再由 `PanTiltModel::fromOrientation`
@@ -133,6 +134,14 @@ class GMBDevice : public FamilyDevice<HandleT, CollectorT, GMBFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
+    using DeviceT::start; // 对外经 begin 核对签发型号后才装入运行槽。
+
+    [[nodiscard]] std::shared_ptr<GMBParameters> parametersForModel(const PanTiltModel &target,
+        std::chrono::milliseconds hold, double panSpeed, double tiltSpeed) const
+    {
+        return std::make_shared<GMBModelParameters<CollectorT>>(static_cast<const GMBParamsKey &>(*this), target, hold, panSpeed, tiltSpeed);
+    }
+
     GMBDevice(const std::string &name, const std::string &subtitle, QObject *parent)
         : FamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
 
@@ -144,7 +153,7 @@ public:
     bool issueGoTo(const double pan, const double tilt, const double panSpeed, const double tiltSpeed)
     {
         const auto parameters = this->paramsFor(PanTiltModel(pan, tilt), {}, panSpeed, tiltSpeed);
-        return parameters && DeviceT::start(*parameters, {}, nullptr);
+        return parameters && this->begin(*parameters, {}, nullptr);
     }
 
 protected:

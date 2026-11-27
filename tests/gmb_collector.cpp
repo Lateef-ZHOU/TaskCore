@@ -16,16 +16,16 @@ struct TestModel
 {
     static constexpr double tolerance = 0.1;
     static constexpr int timeoutMs = 10000;
-    static std::vector<std::vector<unsigned char>> startOf(const GMBParameters &) { return {{'s', 't', 'a', 'r', 't'}}; }
+    static std::vector<std::vector<unsigned char>> startOf(const GMBMotion &) { return {{'s', 't', 'a', 'r', 't'}}; }
     static std::vector<std::vector<unsigned char>> stopOf() { return {{'s', 't', 'o', 'p'}}; }
 };
 class TestCollector final : public GMBCollector
 {
 public:
-    explicit TestCollector(const GMBParameters &parameters)
+    explicit TestCollector(const GMBMotion &parameters)
         : GMBCollector(parameters, TestModel::tolerance) {}
 
-    [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return TestModel::startOf(*this); }
+    [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return TestModel::startOf(parameters); }
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStop() const override { return TestModel::stopOf(); }
     [[nodiscard]] int timeoutMs() const override { return TestModel::timeoutMs; }
 };
@@ -37,6 +37,8 @@ static_assert(CanReadMeasured<TestCollector &> && CanReadMeasured<const TestColl
               && CanReadMeasured<TestCollector> && CanReadMeasured<const TestCollector>);
 static_assert(std::is_same_v<decltype(std::declval<TestCollector &>().measured()), std::optional<PanTiltModel>>);
 static_assert(std::is_same_v<decltype(std::declval<const TestCollector &>().measured()), std::optional<PanTiltModel>>);
+template<class P> concept HasTarget = requires(const P &p) { p.target; };
+static_assert(!HasTarget<GMBParameters> && HasTarget<GMBModelParameters<TestCollector>>);
 static_assert(GMBCollectorLike<TestCollector>);
 static_assert(!HasPublicClock<TestCollector> && !HasTargetGetter<TestCollector> && !CanFeedConst<TestCollector>);
 static_assert(!std::is_copy_constructible_v<TestCollector> && !std::is_move_constructible_v<TestCollector>
@@ -49,7 +51,7 @@ int main()
     const TestKey key;
     const PanTiltModel target(10, 20), inside(10.05, 20.02), outside(30, 40);
     const auto hold = GMBCollector::kMinHold;
-    const GMBParameters parameters(key, target, hold, 10, 5);
+    const GMBMotion parameters(key, target, hold, 10, 5);
     TestCollector stopped(parameters), reentered(parameters);
     auto startCommands = stopped.buildStart();
     auto stopCommands = stopped.buildStop();
@@ -58,8 +60,8 @@ int main()
     require(stopped.buildStart() == TestModel::startOf(parameters)
             && stopped.buildStop() == TestModel::stopOf(),
             "returned command bytes aliased the collector cache");
-    TestCollector minimum(GMBParameters(key, target, std::chrono::milliseconds(0), 10, 5));
-    TestCollector longer(GMBParameters(key, target, hold + std::chrono::seconds(1), 10, 5));
+    TestCollector minimum(GMBMotion(key, target, std::chrono::milliseconds(0), 10, 5));
+    TestCollector longer(GMBMotion(key, target, hold + std::chrono::seconds(1), 10, 5));
     const RxTime at{std::chrono::seconds(100000)};
     // measured 返回当前观测的值快照；此处在同一线程先写后读，不与 feed 并发。
     const auto observation = stopped.measured();

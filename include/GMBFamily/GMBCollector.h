@@ -23,9 +23,9 @@ protected:
 };
 
 // 一次到位请求：目标位形、停稳等待与（型号量化后的）速度。只能由官邸 paramsFor 校验后构造，存在即有效；字段只读。
-struct GMBParameters
+struct GMBMotion
 {
-    GMBParameters(const GMBParamsKey &, PanTiltModel target, const std::chrono::milliseconds hold,
+    GMBMotion(const GMBParamsKey &, PanTiltModel target, const std::chrono::milliseconds hold,
                   const double panSpeed, const double tiltSpeed)
         : target(std::move(target)), hold(hold), panSpeed(panSpeed), tiltSpeed(tiltSpeed) {}
 
@@ -35,10 +35,26 @@ struct GMBParameters
     const double tiltSpeed; // °/s
 };
 
+// 云台目前没有需要协程在下发前填写的实参。
+struct GMBParameters
+{
+    virtual ~GMBParameters() = 0;
+};
+
+inline GMBParameters::~GMBParameters() = default;
+
+template<class Model>
+struct GMBModelParameters final : GMBParameters, GMBMotion
+{
+    using GMBMotion::GMBMotion;
+    [[nodiscard]] const GMBMotion &snapshot() const & noexcept { return *this; }
+    const GMBMotion &snapshot() const && = delete;
+};
+
 // 云台族公共到位/驻留判据与位形读口；具体官邸实现自己的收集器。
 // 指示区不可变，收集区只由收包线程写，完成后按 const 份额交付。
 // 对象不可复制或移动的约束由 Collector 基类统一提供，调用方只共享指针份额。
-class GMBCollector : public Collector<PanTiltModel, GMBParameters>, protected GMBParameters
+class GMBCollector : public Collector<PanTiltModel, GMBMotion>
 {
 public:
     static constexpr std::chrono::milliseconds kMinHold{2000}; // 驻留下限：任务页的输入框同此下限，斗再兜一道
@@ -47,11 +63,11 @@ public:
     // hold 对应任务页的“停稳等待”，不足 kMinHold 时取下限。进圈后开始计时，
     // 出圈即清零重新计时；须连续在圈内（样本首末时刻相差达到 hold）才完成。
 protected:
-    explicit GMBCollector(const GMBParameters &parameters, const double tolerance)
+    explicit GMBCollector(const GMBMotion &parameters, const double tolerance)
         : GMBCollector(parameters, tolerance, tolerance) {}
 
-    GMBCollector(const GMBParameters &parameters, const double panTolerance, const double tiltTolerance)
-        : Collector(parameters), GMBParameters(parameters), panTolerance_(panTolerance), tiltTolerance_(tiltTolerance)
+    GMBCollector(const GMBMotion &parameters, const double panTolerance, const double tiltTolerance)
+        : Collector(parameters), panTolerance_(panTolerance), tiltTolerance_(tiltTolerance)
     {
     }
     // 族基不拥有对象，销毁由具体类型的 shared_ptr 控制块负责。
@@ -102,4 +118,4 @@ private:
 
 template <typename C>
 concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>
-    && std::constructible_from<C, const GMBParameters &>;
+    && std::constructible_from<C, const GMBMotion &>;

@@ -137,10 +137,10 @@ public:
     }
 
     template<MappingLike... Range, MappingLike... Frequency, MappingLike... Wind>
-    static void saveWind(RxTime at, std::string card, const DAQParameters &context,
+    static void saveWind(RxTime at, std::string card, const DAQSnapshot &context,
                          const WindChannel<Range, Frequency, Wind> &...channels)
     {
-        if (!context.saveRoot) return;
+        if (!context.runtime.saveRoot) return;
         // 只复制公共通道字段，型号附加的去本底谱仍归绘图使用。
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "wind", StreamedArray{[&](const auto &element) {
@@ -152,10 +152,10 @@ public:
     }
 
     template<MappingLike... Range>
-    static void saveProfile(RxTime at, std::string card, const DAQParameters &context,
+    static void saveProfile(RxTime at, std::string card, const DAQSnapshot &context,
                             const ProfileChannel<Range> &...channels)
     {
-        if (!context.saveRoot || !(bool(channels.profile) || ...)) return;
+        if (!context.runtime.saveRoot || !(bool(channels.profile) || ...)) return;
         std::thread([data = std::make_tuple(channels...), context, at, card = std::move(card)] {
             writeDocument(context, at, card, "profile", StreamedArray{[&](const auto &element) {
                 return std::apply([&](const auto &...ch) {
@@ -271,21 +271,21 @@ private:
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
-    static void writeDocument(const DAQParameters &context, const RxTime at, const std::string &card,
+    static void writeDocument(const DAQSnapshot &context, const RxTime at, const std::string &card,
         const std::string &prefix, Channels channels)
     {
         using namespace AcqJson;
-        const std::u8string session(context.sessionDir.begin(), context.sessionDir.end());
+        const std::u8string session(context.runtime.sessionDir.begin(), context.runtime.sessionDir.end());
         auto metadata = JsonObject<7>{{
-            field("session", JsonString{context.sessionDir}),
+            field("session", JsonString{context.runtime.sessionDir}),
             field("frameTime", JsonString{std::format("{:%F %T}", calendarTime(at))}),
-            context.pose ? field("azimuthDeg", Number{context.pose->azimuth()}) : field("azimuthDeg", JsonNull{}),
-            context.pose ? field("elevationDeg", Number{context.pose->elevation()}) : field("elevationDeg", JsonNull{}),
-            field("sync", JsonBool{context.sync}),
+            context.runtime.pose ? field("azimuthDeg", Number{context.runtime.pose->azimuth()}) : field("azimuthDeg", JsonNull{}),
+            context.runtime.pose ? field("elevationDeg", Number{context.runtime.pose->elevation()}) : field("elevationDeg", JsonNull{}),
+            field("sync", JsonBool{context.runtime.sync}),
             field("accumSec", Number{static_cast<double>(context.accumSec)}),
             field("card", JsonString{card})
         }};
-        const auto directory = *context.saveRoot / session;
+        const auto directory = *context.runtime.saveRoot / session;
         const auto target = directory / fileName(prefix, at);
         std::error_code ec;
         if (!directory.empty()) std::filesystem::create_directories(directory, ec);
