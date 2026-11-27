@@ -19,10 +19,9 @@
 // 模板层同时继承具体 Device 与本类；编排只持族引用，通过 deviceView() 使用锁，不认识具体 Handle 或 Collector。
 // Collector 在收包线程收齐末包时完成标准处理；主线程发显示信号、提交独立线程保存，并反演风廓线。
 // 请求为采集参数（协程按卡保存），账本元素为 DAQCollector；begin / stop / deviceView() 由 FamilyBase 声明。
-class DAQFamily : public FamilyBase<DAQParameters, DAQCollector>, protected DAQParamsKey
+class DAQFamily : public FamilyBase<DAQCollector>, protected DAQParamsKey
 {
 public:
-    template<class Model> using ModelParams = DAQModelParameters<Model>;
 
     // pcap 读取政策：批量收谱采用 100 ms 读取超时与 4 MB 内核缓冲，具体帧尺寸由型号定义。
     // 缓冲可容纳的帧数随型号变化，不保证固定帧数或不丢包。末包解析与拟合占住收包线程期间，
@@ -31,9 +30,9 @@ public:
     static constexpr std::chrono::milliseconds kPcapReadTimeout{100};
     static constexpr int kPcapKernelBufferBytes = 4 * 1024 * 1024;
 
-    // 校验本型号的采集预参，实参由协程在下单前填写：累积时间超出本型号范围时返回空并记录原因；不造 Collector、不发令。
-    // 这是造出 DAQParameters 的唯一入口：型号以 *this 出示通行证。任务与单卡测试在发令前调用，为空即拒绝启动。
-    [[nodiscard]] virtual std::shared_ptr<DAQParameters> paramsFor(int accumSec) const = 0;
+    // 校验本型号的采集预参，实参由协程在下单前填写：累积时间超出本型号范围时返回空并记录原因；不造原型、不发令。
+    // 这是签发采集原型 的唯一入口：型号以 *this 出示通行证。任务与单卡测试在发令前调用，为空即拒绝启动。
+    [[nodiscard]] virtual std::shared_ptr<DAQCollector> paramsFor(int accumSec) const = 0;
 };
 
 // 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
@@ -45,9 +44,9 @@ class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
 protected:
     using DeviceT::start; // 对外经 begin 核对签发型号后才装入运行槽。
 
-    [[nodiscard]] std::shared_ptr<DAQParameters> parametersForModel(const int accumSec) const
+    [[nodiscard]] std::shared_ptr<DAQCollector> parametersForModel(const int accumSec) const
     {
-        return std::make_shared<DAQModelParameters<CollectorT>>(static_cast<const DAQParamsKey &>(*this), accumSec);
+        return std::make_shared<CollectorT>(static_cast<const DAQParamsKey &>(*this), accumSec);
     }
 
     DAQDevice(const std::string &name, const std::string &subtitle, QObject *parent)
@@ -95,7 +94,7 @@ public:
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
-        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(parameters),
+        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, {*this, {std::move(parameters)}},
                                               std::format("开始采集（累积 {} 秒）", accumSec),
                                               std::move(saveRoot), std::move(sessionDir))));
         if (testCoro_->done())
@@ -107,11 +106,12 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, std::shared_ptr<DAQParameters> parameters,
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, Request<DAQFamily, 1> request,
                        std::string message,
                        std::optional<std::filesystem::path> saveRoot, std::string sessionDir)
     {
         if (!lock) co_return;
+        const auto &parameters = request.prototypes.front();
         parameters->runtime = {std::nullopt, std::move(saveRoot), std::move(sessionDir), false};
         std::string destination = "，不落盘";
         if (parameters->runtime.saveRoot)
@@ -127,7 +127,7 @@ private:
         while (true)
         {
             Q_EMIT this->logMessage(message);
-            const auto framed = co_await RunAwaiter<DAQFamily>{lock, *this, parameters};
+            const auto framed = co_await RunAwaiter<DAQFamily>{lock, request};
             if (framed.empty())
             {
                 Q_EMIT this->logMessage("采集失败 / 设备断开 / 已取消");

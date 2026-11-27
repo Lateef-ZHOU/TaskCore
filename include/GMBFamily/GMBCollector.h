@@ -35,26 +35,10 @@ struct GMBMotion
     const double tiltSpeed; // °/s
 };
 
-// 云台目前没有需要协程在下发前填写的实参。
-struct GMBParameters
-{
-    virtual ~GMBParameters() = 0;
-};
-
-inline GMBParameters::~GMBParameters() = default;
-
-template<class Model>
-struct GMBModelParameters final : GMBParameters, GMBMotion
-{
-    using GMBMotion::GMBMotion;
-    [[nodiscard]] const GMBMotion &snapshot() const & noexcept { return *this; }
-    const GMBMotion &snapshot() const && = delete;
-};
-
 // 云台族公共到位/驻留判据与位形读口；具体官邸实现自己的收集器。
 // 指示区不可变，收集区只由收包线程写，完成后按 const 份额交付。
 // 对象不可复制或移动的约束由 Collector 基类统一提供，调用方只共享指针份额。
-class GMBCollector : public Collector<PanTiltModel, GMBMotion>
+class GMBCollector : public Collector<PanTiltModel>
 {
 public:
     static constexpr std::chrono::milliseconds kMinHold{2000}; // 驻留下限：任务页的输入框同此下限，斗再兜一道
@@ -63,22 +47,23 @@ public:
     // hold 对应任务页的“停稳等待”，不足 kMinHold 时取下限。进圈后开始计时，
     // 出圈即清零重新计时；须连续在圈内（样本首末时刻相差达到 hold）才完成。
 protected:
-    explicit GMBCollector(const GMBMotion &parameters, const double tolerance)
-        : GMBCollector(parameters, tolerance, tolerance) {}
+    explicit GMBCollector(const double tolerance)
+        : GMBCollector(tolerance, tolerance) {}
 
-    GMBCollector(const GMBMotion &parameters, const double panTolerance, const double tiltTolerance)
-        : Collector(parameters), panTolerance_(panTolerance), tiltTolerance_(tiltTolerance)
+    GMBCollector(const double panTolerance, const double tiltTolerance)
+        : panTolerance_(panTolerance), tiltTolerance_(tiltTolerance)
     {
     }
     // 族基不拥有对象，销毁由具体类型的 shared_ptr 控制块负责。
     ~GMBCollector() = default;
+    [[nodiscard]] virtual const GMBMotion &motion() const & noexcept = 0;
 
 public:
     // 仅由已收到的圈内样本判齐：未进圈或刚出圈时区间为空，停止回报时区间终点不再推进。
     // 此处不读当前时间，避免仅因时间流逝就把缺少新回报的尝试判为完成。
     [[nodiscard]] bool settled() const override
     {
-        return hitInterval_ && (hitInterval_->second - hitInterval_->first) >= std::max(parameters.hold, kMinHold);
+        return hitInterval_ && (hitInterval_->second - hitInterval_->first) >= std::max(motion().hold, kMinHold);
     }
 
     // 本次尝试的**实测位形**：最近一次采样（进没进圈都记）。判齐之后由编排层读出，交给族基 `worldOf(位形)`
@@ -95,7 +80,7 @@ private:
     void onFeed(const PanTiltModel &sample, RxTime) override
     {
         last_ = sample;
-        const auto errors = PanTiltModel::axisDistances(sample, parameters.target);
+        const auto errors = PanTiltModel::axisDistances(sample, motion().target);
         if (errors[0] > panTolerance_ || errors[1] > tiltTolerance_)
         {
             hitInterval_.reset();
@@ -117,5 +102,4 @@ private:
 };
 
 template <typename C>
-concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>
-    && std::constructible_from<C, const GMBMotion &>;
+concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>;

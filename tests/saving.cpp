@@ -188,7 +188,9 @@ public:
     using Frame = std::tuple<SavedAChannel, SavedBChannel>;
     [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
-    explicit SavedFrame(const DAQSnapshot &p) : DAQCollector(p) {}
+    explicit SavedFrame(const AcqSaver::Context &p) : DAQCollector(p.runtime), accumSec(p.accumSec) {}
+    const int accumSec;
+    std::shared_ptr<SavedFrame> makeSelf() const { return std::make_shared<SavedFrame>(AcqSaver::Context{accumSec, runtime}); }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }
 private:
@@ -218,7 +220,9 @@ public:
     using Frame = std::tuple<SingleBinChannel>;
     [[nodiscard]] const Frame &channels() const noexcept { return *frame_; }
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
-    explicit SingleBinFrame(const DAQSnapshot &p) : DAQCollector(p) {}
+    explicit SingleBinFrame(const AcqSaver::Context &p) : DAQCollector(p.runtime), accumSec(p.accumSec) {}
+    const int accumSec;
+    std::shared_ptr<SingleBinFrame> makeSelf() const { return std::make_shared<SingleBinFrame>(AcqSaver::Context{accumSec, runtime}); }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }
 private:
@@ -237,11 +241,11 @@ private:
 };
 
 template<class T>
-concept WindInput = requires(T data, RxTime at, const DAQSnapshot &context) {
+concept WindInput = requires(T data, RxTime at, const AcqSaver::Context &context) {
     AcqSaver::saveWind(std::move(data), at, "Card", context);
 };
 template<class T>
-concept ProfileInput = requires(T data, RxTime at, const DAQSnapshot &context) {
+concept ProfileInput = requires(T data, RxTime at, const AcqSaver::Context &context) {
     AcqSaver::saveProfile(std::move(data), at, "Card", context);
 };
 using WindInputPair = std::array<SavedAChannel, 2>;
@@ -249,11 +253,11 @@ using ProfileInputPair = std::array<AcqSaver::ProfileChannel<ProfileRange>, 2>;
 static_assert(!WindInput<WindInputPair> && !ProfileInput<WindInputPair>);
 static_assert(!ProfileInput<ProfileInputPair> && !WindInput<ProfileInputPair>);
 template<class... T>
-concept WindChannels = requires(const T &...ch, RxTime at, const DAQSnapshot &context) {
+concept WindChannels = requires(const T &...ch, RxTime at, const AcqSaver::Context &context) {
     AcqSaver::saveWind(at, "Card", context, ch...);
 };
 template<class... T>
-concept ProfileChannels = requires(const T &...ch, RxTime at, const DAQSnapshot &context) {
+concept ProfileChannels = requires(const T &...ch, RxTime at, const AcqSaver::Context &context) {
     AcqSaver::saveProfile(at, "Card", context, ch...);
 };
 struct DisplayChannel : SavedAChannel { std::unique_ptr<int> displayOnly; };
@@ -333,10 +337,10 @@ int main(int argc, char **argv)
           "midnight filename boundary differs");
 
     // 无朝向帧：朝向写 null，未标定通道的风速写 null，CNR 照常。
-    auto collecting = std::make_shared<SavedFrame>(DAQSnapshot{3, {std::nullopt, saveRoot, session, false}});
+    auto collecting = std::make_shared<SavedFrame>(AcqSaver::Context{3, {std::nullopt, saveRoot, session, false}});
     check(collecting->feed(payload, at), "frame did not complete");
     const std::shared_ptr<const SavedFrame> frame = std::move(collecting);
-    std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", frame->parameters, ch...); },
+    std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", {frame->accumSec, frame->runtime}, ch...); },
                frame->channels());
     const auto framePath = root.filePath(sessionName + "/" + frameFile);
     const auto saved = readCompleted(framePath);
@@ -363,7 +367,7 @@ int main(int argc, char **argv)
               && b.value("spectrum").toArray().size() == 2,
           "uniform and non-uniform range axes did not retain their own JSON layout");
 
-    const DAQSnapshot mixedContext{1, {std::nullopt, saveRoot, "mixed-profile", true}};
+    const AcqSaver::Context mixedContext{1, {std::nullopt, saveRoot, "mixed-profile", true}};
     auto mixedResult = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
     (*mixedResult)[1] = LinAlg::Vec3(1, 0, 2);
     const std::weak_ptr<const WindProfileFrame<SavedBRange>> mixedOwner = mixedResult;
@@ -382,14 +386,14 @@ int main(int argc, char **argv)
           "non-uniform profile height and missing gate were not saved");
 
     // 频点不足仍保存原谱；旧格式中无法拟合的两个产物保持空数组。
-    auto single = std::make_shared<SingleBinFrame>(DAQSnapshot{1, {std::nullopt, saveRoot, "single", false}});
+    auto single = std::make_shared<SingleBinFrame>(AcqSaver::Context{1, {std::nullopt, saveRoot, "single", false}});
     check(single->feed(payload, at), "single-bin frame did not complete");
     const auto singlePath = root.filePath("single/" + frameFile);
     check(root.mkpath("single"), "cannot prepare existing target");
     QFile previous(singlePath);
     check(previous.open(QIODevice::WriteOnly), "cannot seed existing target");
     previous.close();
-    AcqSaver::saveWind(at, "Card", single->parameters, std::get<0>(single->channels()));
+    AcqSaver::saveWind(at, "Card", {single->accumSec, single->runtime}, std::get<0>(single->channels()));
     const auto singleSaved = readCompleted(singlePath)
         .value("channels").toArray()[0].toObject();
     check(singleSaved.value("spectrum").toArray()[0].toArray()[0].toDouble() == 123456
@@ -415,7 +419,7 @@ int main(int argc, char **argv)
     (*filling)[3] = LinAlg::Vec3::Zeros();
     const std::shared_ptr<const WindProfileFrame<ProfileRange>> frozen = std::move(filling);
     const auto unit = frozen;
-    AcqSaver::saveProfile(at, "Card", frame->parameters,
+    AcqSaver::saveProfile(at, "Card", {frame->accumSec, frame->runtime},
         AcqSaver::ProfileChannel<ProfileRange>{"A", {}}, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
     const auto profile = readCompleted(root.filePath(sessionName + "/" + profileFile));
     const auto first = profile.value("channels").toArray()[0].toObject();
@@ -436,7 +440,7 @@ int main(int argc, char **argv)
 
     // 两张卡共用会话和帧时刻，各自的目录内均须包含两种结果。
     const std::string secondCard = "设备 B";
-    const DAQSnapshot secondContext{3, {std::nullopt, saveRoot,
+    const AcqSaver::Context secondContext{3, {std::nullopt, saveRoot,
         AcqSaver::sessionDir(secondCard, sessionTime), true}};
     AcqSaver::saveWind(at, secondCard, secondContext, std::get<0>(frame->channels()));
     AcqSaver::saveProfile(at, secondCard, secondContext, AcqSaver::ProfileChannel<ProfileRange>{"B", unit});
@@ -449,7 +453,7 @@ int main(int argc, char **argv)
     }
 
     // 只用显式同步帧时间、设备名和保存参数即可写廓线，结果自身可带不同时刻。
-    const DAQSnapshot profileContext{7, {WorldModel(12, 30, 0), saveRoot, "released", true}};
+    const AcqSaver::Context profileContext{7, {WorldModel(12, 30, 0), saveRoot, "released", true}};
     {
         auto result = std::make_shared<WindProfileFrame<ProfileRange>>(at + std::chrono::seconds(10), 1.0);
         (*result)[0] = LinAlg::Vec3(-5, 0, 0.5);
@@ -480,7 +484,7 @@ int main(int argc, char **argv)
           "profile JSON field order, numeric format or missing/calm values changed");
 
     // 在调用 saveWind 前就释放 Collector，验证通道数据独立保活了原谱和两个一维结果。
-    const DAQSnapshot windContext{3, {std::nullopt, saveRoot, "released-frame", false}};
+    const AcqSaver::Context windContext{3, {std::nullopt, saveRoot, "released-frame", false}};
     {
         auto savingFrame = std::make_shared<SavedFrame>(windContext);
         check(savingFrame->feed(payload, at), "independent save frame did not complete");
@@ -511,7 +515,7 @@ int main(int argc, char **argv)
           "frame JSON field order, numeric format or missing values changed");
 
     // 不落盘：saveRoot 为空时入口直接返回。
-    const DAQSnapshot disabled{1, {std::nullopt, std::nullopt, {}, false}};
+    const AcqSaver::Context disabled{1, {std::nullopt, std::nullopt, {}, false}};
     ProfileRange::reads = 0;
     std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", disabled, ch...); },
                frame->channels());
@@ -521,9 +525,9 @@ int main(int argc, char **argv)
     // 字符串字段往返保留全部 JSON 控制字符、引号、反斜杠和 UTF-8；不改变普通帧格式。
     QString cardName = QString::fromUtf8("采集卡 \"A\" \\");
     for (ushort code = 0; code < 0x20; ++code) cardName.append(QChar(code));
-    auto escapedFrame = std::make_shared<SavedFrame>(DAQSnapshot{1, {std::nullopt, saveRoot, "escaped", false}});
+    auto escapedFrame = std::make_shared<SavedFrame>(AcqSaver::Context{1, {std::nullopt, saveRoot, "escaped", false}});
     check(escapedFrame->feed(payload, at), "escape frame did not complete");
-    std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, cardName.toStdString(), escapedFrame->parameters, ch...); },
+    std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, cardName.toStdString(), {escapedFrame->accumSec, escapedFrame->runtime}, ch...); },
                escapedFrame->channels());
     const QString escapedPath = root.filePath("escaped/" + frameFile);
     check(readCompleted(escapedPath).value("frame").toObject().value("card").toString() == cardName,
@@ -535,7 +539,7 @@ int main(int argc, char **argv)
         check(!escapedBytes.contains(code), "raw control character leaked into JSON");
 
     // 直接传入的通道缺少原谱时沿用写出失败日志。
-    const DAQSnapshot incomplete{1, {std::nullopt, saveRoot, "incomplete", false}};
+    const AcqSaver::Context incomplete{1, {std::nullopt, saveRoot, "incomplete", false}};
     const auto incompleteFailure = captureSaveError([&] {
         AcqSaver::saveWind(at, "Card", incomplete, SavedAChannel{});
     });
@@ -546,13 +550,13 @@ int main(int argc, char **argv)
     QFile obstacle(root.filePath("obstacle"));
     check(obstacle.open(QIODevice::WriteOnly), "cannot create directory obstacle");
     obstacle.close();
-    auto blockedFrame = std::make_shared<SavedFrame>(DAQSnapshot{1, {std::nullopt, saveRoot, "obstacle/session", false}});
+    auto blockedFrame = std::make_shared<SavedFrame>(AcqSaver::Context{1, {std::nullopt, saveRoot, "obstacle/session", false}});
     check(blockedFrame->feed(payload, at), "blocked frame did not complete");
     std::error_code directoryError;
     std::filesystem::create_directories(saveRoot / "obstacle/session", directoryError);
     check(bool(directoryError), "expected directory creation failure");
     const auto directoryFailure = captureSaveError([&] {
-        std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", blockedFrame->parameters, ch...); },
+        std::apply([&](const auto &...ch) { AcqSaver::saveWind(at, "Card", {blockedFrame->accumSec, blockedFrame->runtime}, ch...); },
                    blockedFrame->channels());
     });
     const auto directory = root.filePath("obstacle/session").toStdString();
@@ -562,7 +566,7 @@ int main(int argc, char **argv)
 
     const auto occupiedPath = root.filePath("occupied/" + profileFile);
     check(QDir().mkpath(occupiedPath), "cannot create filename obstacle");
-    const DAQSnapshot occupied{1, {std::nullopt, saveRoot, "occupied", true}};
+    const AcqSaver::Context occupied{1, {std::nullopt, saveRoot, "occupied", true}};
     const auto fileFailure = captureSaveError([&] {
         AcqSaver::saveProfile(at, "Card", occupied, AcqSaver::ProfileChannel<ProfileRange>{"A", unit});
     });

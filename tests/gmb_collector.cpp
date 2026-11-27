@@ -22,12 +22,16 @@ struct TestModel
 class TestCollector final : public GMBCollector
 {
 public:
-    explicit TestCollector(const GMBMotion &parameters)
-        : GMBCollector(parameters, TestModel::tolerance) {}
+    explicit TestCollector(const GMBMotion &input)
+        : GMBCollector(TestModel::tolerance), parameters(input) {}
+    const GMBMotion parameters;
+    [[nodiscard]] std::shared_ptr<TestCollector> makeSelf() const { return std::make_shared<TestCollector>(parameters); }
 
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return TestModel::startOf(parameters); }
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStop() const override { return TestModel::stopOf(); }
     [[nodiscard]] int timeoutMs() const override { return TestModel::timeoutMs; }
+private:
+    const GMBMotion &motion() const & noexcept override { return parameters; }
 };
 template<class C> concept HasPublicClock = requires { typename C::Clock; };
 template<class C> concept HasTargetGetter = requires(const C &c) { c.target(); };
@@ -37,8 +41,8 @@ static_assert(CanReadMeasured<TestCollector &> && CanReadMeasured<const TestColl
               && CanReadMeasured<TestCollector> && CanReadMeasured<const TestCollector>);
 static_assert(std::is_same_v<decltype(std::declval<TestCollector &>().measured()), std::optional<PanTiltModel>>);
 static_assert(std::is_same_v<decltype(std::declval<const TestCollector &>().measured()), std::optional<PanTiltModel>>);
-template<class P> concept HasTarget = requires(const P &p) { p.target; };
-static_assert(!HasTarget<GMBParameters> && HasTarget<GMBModelParameters<TestCollector>>);
+template<class P> concept HasTarget = requires(const P &p) { p.parameters.target; };
+static_assert(!HasTarget<GMBCollector> && HasTarget<TestCollector>);
 static_assert(GMBCollectorLike<TestCollector>);
 static_assert(!HasPublicClock<TestCollector> && !HasTargetGetter<TestCollector> && !CanFeedConst<TestCollector>);
 static_assert(!std::is_copy_constructible_v<TestCollector> && !std::is_move_constructible_v<TestCollector>
@@ -77,7 +81,8 @@ int main()
     std::this_thread::sleep_for(hold + std::chrono::milliseconds(100));
     require(!stopped.settled() && !reentered.settled(), "elapsed time alone completed an attempt");
     // 与 Device 看门狗一致：只复制参数构造新尝试，不能继承观测和已开始的驻留区间。
-    TestCollector retry(stopped.parameters);
+    const auto next = stopped.makeSelf();
+    auto &retry = *next;
     require(!retry.measured() && !retry.settled()
             && retry.parameters.target.pan() == target.pan() && retry.parameters.target.tilt() == target.tilt()
             && retry.parameters.hold == hold && retry.parameters.panSpeed == 10

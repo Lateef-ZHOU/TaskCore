@@ -40,6 +40,12 @@
 class AcqSaver
 {
 public:
+    struct Context
+    {
+        int accumSec;
+        DAQCollector::Runtime runtime;
+    };
+
     template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
     struct WindChannel
     {
@@ -137,7 +143,7 @@ public:
     }
 
     template<MappingLike... Range, MappingLike... Frequency, MappingLike... Wind>
-    static void saveWind(RxTime at, std::string card, const DAQSnapshot &context,
+    static void saveWind(RxTime at, std::string card, const Context &context,
                          const WindChannel<Range, Frequency, Wind> &...channels)
     {
         if (!context.runtime.saveRoot) return;
@@ -152,7 +158,7 @@ public:
     }
 
     template<MappingLike... Range>
-    static void saveProfile(RxTime at, std::string card, const DAQSnapshot &context,
+    static void saveProfile(RxTime at, std::string card, const Context &context,
                             const ProfileChannel<Range> &...channels)
     {
         if (!context.runtime.saveRoot || !(bool(channels.profile) || ...)) return;
@@ -271,7 +277,7 @@ private:
 
     // 两种文件共用帧元信息和通道数组。后台线程持有的数据覆盖整次同步遍历。
     template<std::derived_from<AcqJson::JsonValue> Channels>
-    static void writeDocument(const DAQSnapshot &context, const RxTime at, const std::string &card,
+    static void writeDocument(const Context &context, const RxTime at, const std::string &card,
         const std::string &prefix, Channels channels)
     {
         using namespace AcqJson;

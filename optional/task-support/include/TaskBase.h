@@ -162,7 +162,7 @@ public Q_SLOTS:
             }
             auto parameters = card->paramsFor(accumSec);
             if (!parameters) return false;
-            picked.emplace_back(*card, std::move(parameters));
+            picked.push_back({*card, {std::move(parameters)}});
             const auto &device = card->deviceView();
             scope << QString::fromStdString(device.displayName + " · " + device.subtitle);
         }
@@ -229,7 +229,7 @@ protected:
     struct Target
     {
         std::string message; // 预检时生成该束的定位日志
-        std::shared_ptr<GMBParameters> parameters;
+        std::shared_ptr<GMBCollector> parameters;
     };
 
     // 排队收尾在执行时读取当前协程；若已重启，发送新任务此时的进度。
@@ -253,7 +253,7 @@ protected:
         GMBFamily &gimbal, const Target &order, const int beam)
     {
         step(beam, Phase::Moving, order.message);
-        return RunAwaiter<GMBFamily>{lock, gimbal, order.parameters};
+        return RunAwaiter<GMBFamily>{lock, Request<GMBFamily, 1>{gimbal, {order.parameters}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Results &moved,
@@ -266,7 +266,7 @@ protected:
         for (const auto &request : cards)
         {
             const auto name = dynamic_cast<const QObject &>(request.device).objectName().toStdString();
-            request.parameters->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
+            request.prototypes.front()->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
         }
         return RunAwaiter<DAQFamily>{lock, std::move(cards)};
     }
