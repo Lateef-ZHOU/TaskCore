@@ -116,7 +116,7 @@ private:
         while (true)
         {
             Q_EMIT this->logMessage(std::format("开始采集（累积 {} 秒）{}", parameters.accumSec, destination));
-            const auto framed = co_await RunAwaiter<DAQFamily>{lock, *this, parameters};
+            const auto framed = co_await RunAwaiter<DAQFamily>{lock, parameters};
             if (framed.empty())
             {
                 Q_EMIT this->logMessage("采集失败 / 设备断开 / 已取消");

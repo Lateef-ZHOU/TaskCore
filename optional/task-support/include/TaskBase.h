@@ -247,12 +247,12 @@ protected:
     void completeBeam() noexcept { ++delivered_; }
     // 只构造等待器，共用本帧的锁/取消入口；co_await 和失败出口在每个具体协程内。
     [[nodiscard]] RunAwaiter<GMBFamily> moveTo(const std::shared_ptr<DeviceLock> &lock,
-        GMBFamily &gmb, const GMBParameters &parameters, const int beam)
+        const GMBParameters &parameters, const int beam)
     {
         const auto &target = parameters.target;
         step(beam, Phase::Moving,
              std::format("转台 前往 (水平 {:.2f}°, 俯仰 {:.2f}°)...", target.pan(), target.tilt()));
-        return RunAwaiter<GMBFamily>{lock, gmb, parameters};
+        return RunAwaiter<GMBFamily>{lock, parameters};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         GMBFamily &gmb, const Cards &cards, const GmbOrders &moved, const int beam, const int accumSec,
@@ -269,8 +269,8 @@ protected:
             const auto deviceName = dynamic_cast<const QObject &>(card).objectName().toStdString();
             auto parameters = card.paramsFor(accumSec, world, saveRoot, AcqSaver::sessionDir(deviceName, sessionTime), sync);
             if (!parameters)
-                return RunAwaiter<DAQFamily>{lock, {}};
-            params.emplace_back(card, std::move(*parameters));
+                return RunAwaiter<DAQFamily>{lock, RunAwaiter<DAQFamily>::Params{}};
+            params.push_back(std::move(*parameters));
         }
         return RunAwaiter<DAQFamily>{lock, std::move(params)};
     }
