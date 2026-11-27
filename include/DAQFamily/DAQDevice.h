@@ -89,11 +89,8 @@ public:
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
         testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(*parameters))));
-        if (!testCoro_->accepted())
-        {
+        if (testCoro_->done())
             testCoro_.reset();
-            Q_EMIT this->logMessage("设备已被占用或未连接");
-        }
     }
     // 预析构及停止按钮共用；取消时设备各层仍在，等待器可安全撤单。
     void cancelTest() noexcept { testCoro_.reset(); }

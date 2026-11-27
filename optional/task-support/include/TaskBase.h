@@ -204,15 +204,11 @@ public Q_SLOTS:
         starting_ = true;
         coro_.reset(new DeviceCoro(run(std::move(lock), std::move(devices), std::move(targets),
                                       accumSec, std::move(saveRoot))));
-        const bool acquired = coro_->accepted();
         starting_ = false;
-        if (!acquired)
-        {
+        if (coro_->done())
             coro_.reset();
-            Q_EMIT logMessage("设备被占用或未连接，任务未启动");
-        }
         refreshRunState();
-        return acquired;
+        return running();
     }
     void stop()
     {
