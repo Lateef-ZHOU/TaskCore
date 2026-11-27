@@ -229,7 +229,6 @@ protected:
     {
         Q_EMIT runChanged(running() ? activeState() : TaskRunState{});
     }
-    using GmbOrders = RunAwaiter<GMBFamily>::Orders;
     // 启动预检已按束构造并验证全部云台参数；协程只接受有效参数集合，不再重复构造或校验。
     virtual DeviceCoro run(std::shared_ptr<DeviceLock>, DeviceCoro::DeviceList,
                           std::vector<GMBParameters> targets, int,
@@ -251,13 +250,13 @@ protected:
         return RunAwaiter<GMBFamily>{lock, devices, parameters};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        const DeviceCoro::DeviceList &devices, const GmbOrders &moved, const int beam, const int accumSec,
+        const DeviceCoro::DeviceList &devices, const RunAwaiter<GMBFamily>::Results &moved, const int beam, const int accumSec,
         const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", devices.size() - 1, saveRoot ? "（落盘）" : "（不落盘）"));
-        // moved 的结果份额在本次同步换算期间保活 Collector，measured 不另复制位形。
-        const auto measured = moved[0].result->measured();
-        const auto world = measured ? std::optional{moved.front().dev.worldOf(*measured)} : std::nullopt;
+        const auto measured = moved.front()->measured();
+        const auto &gimbal = dynamic_cast<const GMBFamily &>(devices.front().get());
+        const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
         RunAwaiter<DAQFamily>::Params params;
         // 参数逐卡经官邸 paramsFor 构造；任一张卡拒绝（原因由型号记录）即交空名单，等待器不挂起、返回空结果。
         // 启动名单首项是唯一的转台，其余为按选择顺序试锁的采集卡。
