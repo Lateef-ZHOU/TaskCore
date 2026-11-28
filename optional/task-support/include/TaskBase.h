@@ -90,7 +90,12 @@ class TaskBase : public QObject
     Q_PROPERTY(int beamCount READ beamCount CONSTANT)
 
 public:
-    using Cards = RunAwaiter<DAQFamily>::Requests;
+    struct Card
+    {
+        DAQFamily &device;
+        std::shared_ptr<DAQCollector> prototype; // 各束下单前填写实参。
+    };
+    using Cards = std::vector<Card>;
     explicit TaskBase(QObject *parent = nullptr) : QObject(parent) {}
 
     [[nodiscard]] virtual QString displayName() const = 0;
@@ -162,7 +167,7 @@ public Q_SLOTS:
             }
             auto parameters = card->paramsFor(accumSec);
             if (!parameters) return false;
-            picked.push_back({{std::move(parameters)}, *card});
+            picked.emplace_back(*card, std::move(parameters));
             const auto &device = card->deviceView();
             scope << QString::fromStdString(device.displayName + " · " + device.subtitle);
         }
@@ -256,19 +261,22 @@ protected:
         return RunAwaiter<GMBFamily>{lock, {{{order.parameters}, gimbal}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Collectors &moved,
+        const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Collectors &moved,
         const int beam, const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
         const auto measured = moved.front()->measured();
         const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
         // 每束复用启动时逐卡签发的预参，begin 同步复制本次实参，保存目录由该卡身份和本次会话时间决定。
-        for (const auto &request : cards)
+        RunAwaiter<DAQFamily>::Requests requests;
+        requests.reserve(cards.size());
+        for (const auto &[device, prototype] : cards)
         {
-            const auto name = dynamic_cast<const QObject &>(request.device).objectName().toStdString();
-            request.front()->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
+            const auto name = dynamic_cast<const QObject &>(device).objectName().toStdString();
+            prototype->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
+            requests.push_back({{prototype}, device});
         }
-        return RunAwaiter<DAQFamily>{lock, std::move(cards)};
+        return RunAwaiter<DAQFamily>{lock, std::move(requests)};
     }
 
 private:

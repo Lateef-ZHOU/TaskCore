@@ -91,12 +91,12 @@ public:
         auto parameters = this->paramsFor(accumSec);
         if (!parameters)
             return;
+        parameters->runtime = {std::nullopt, std::move(saveRoot), std::move(sessionDir), false};
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
         testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, {{std::move(parameters)}, *this},
-                                              std::format("开始采集（累积 {} 秒）", accumSec),
-                                              std::move(saveRoot), std::move(sessionDir))));
+                                              std::format("开始采集（累积 {} 秒）", accumSec))));
         if (testCoro_->done())
             testCoro_.reset();
     }
@@ -107,12 +107,10 @@ private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
     DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, Request<DAQFamily, 1> request,
-                       std::string message,
-                       std::optional<std::filesystem::path> saveRoot, std::string sessionDir)
+                       std::string message)
     {
         if (!lock) co_return;
         const auto &parameters = request.front();
-        parameters->runtime = {std::nullopt, std::move(saveRoot), std::move(sessionDir), false};
         std::string destination = "，不落盘";
         if (parameters->runtime.saveRoot)
         {
