@@ -94,7 +94,7 @@ public:
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
-        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, {*this, {std::move(parameters)}},
+        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, {{std::move(parameters)}, *this},
                                               std::format("开始采集（累积 {} 秒）", accumSec),
                                               std::move(saveRoot), std::move(sessionDir))));
         if (testCoro_->done())

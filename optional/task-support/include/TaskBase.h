@@ -162,7 +162,7 @@ public Q_SLOTS:
             }
             auto parameters = card->paramsFor(accumSec);
             if (!parameters) return false;
-            picked.push_back({*card, {std::move(parameters)}});
+            picked.push_back({{std::move(parameters)}, *card});
             const auto &device = card->deviceView();
             scope << QString::fromStdString(device.displayName + " · " + device.subtitle);
         }
@@ -253,7 +253,7 @@ protected:
         GMBFamily &gimbal, const Target &order, const int beam)
     {
         step(beam, Phase::Moving, order.message);
-        return RunAwaiter<GMBFamily>{lock, {{gimbal, {order.parameters}}}};
+        return RunAwaiter<GMBFamily>{lock, {{{order.parameters}, gimbal}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Results &moved,
