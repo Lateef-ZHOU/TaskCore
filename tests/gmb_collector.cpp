@@ -25,7 +25,11 @@ public:
     explicit TestCollector(const GMBMotion &input)
         : GMBCollector(TestModel::tolerance), parameters(input) {}
     const GMBMotion parameters;
-    [[nodiscard]] std::shared_ptr<TestCollector> makeSelf() const { return std::make_shared<TestCollector>(parameters); }
+    template<class Storage = TestCollector>
+    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    {
+        return std::make_shared<Storage>(parameters);
+    }
 
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return TestModel::startOf(parameters); }
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStop() const override { return TestModel::stopOf(); }
