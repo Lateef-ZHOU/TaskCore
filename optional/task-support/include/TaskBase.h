@@ -266,7 +266,7 @@ protected:
         for (const auto &request : cards)
         {
             const auto name = dynamic_cast<const QObject &>(request.device).objectName().toStdString();
-            request.prototypes.front()->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
+            request.front()->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
         }
         return RunAwaiter<DAQFamily>{lock, std::move(cards)};
     }

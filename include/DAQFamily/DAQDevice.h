@@ -111,7 +111,7 @@ private:
                        std::optional<std::filesystem::path> saveRoot, std::string sessionDir)
     {
         if (!lock) co_return;
-        const auto &parameters = request.prototypes.front();
+        const auto &parameters = request.front();
         parameters->runtime = {std::nullopt, std::move(saveRoot), std::move(sessionDir), false};
         std::string destination = "，不落盘";
         if (parameters->runtime.saveRoot)
