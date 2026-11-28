@@ -166,7 +166,7 @@ template<class P> concept HasAccumulation = requires(P &p) { p.accumSec; };
 template<class P> concept ChangesAccumulation = requires(P &p) { p.accumSec = 2; };
 static_assert(!HasAccumulation<DAQCollector> && HasAccumulation<TestCollector>);
 static_assert(!ChangesAccumulation<TestCollector>);
-template<class D> concept StartsRaw = requires(D &d, const TestCollector &s) { d.start(s, {}, {}); };
+template<class D> concept StartsRaw = requires(D &d, std::shared_ptr<const TestCollector> s) { d.start(s, {}, {}); };
 static_assert(!StartsRaw<TestDevice>);
 static_assert(!std::derived_from<DAQFamily, QObject> && std::derived_from<TestDevice, TestHandle>);
 
@@ -216,11 +216,10 @@ int main(int argc, char **argv)
         int timeoutMs() const override { return 0; }
         void onFeed(const Feed &, RxTime) override {}
     };
-    const OtherModel other;
-    if (device.begin(&other, {}, {})) return 7;
+    if (device.begin(std::make_shared<const OtherModel>(), {}, {})) return 7;
     for (int i = 0; i < 4; ++i) {
         parameters->runtime = {WorldModel(i * 90.0, 60.0), std::nullopt, "s", i == 3};
-        if (!device.begin(parameters.get(), [&](auto frame) {
+        if (!device.begin(parameters, [&](auto frame) {
             const auto typed = std::dynamic_pointer_cast<const TestCollector>(frame);
             if (!typed || !typed->settled() || typed->processedOn() == app.thread() || QThread::currentThread() != app.thread())
                 qFatal("frame was not processed on the receive thread before completion");

@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <QMetaObject>
 #include <QObject>
 
@@ -151,8 +152,8 @@ public:
     // 两轴速度由页面直接给出；定位不带速度的型号在 paramsFor 中忽略它们。
     bool issueGoTo(const double pan, const double tilt, const double panSpeed, const double tiltSpeed)
     {
-        const auto parameters = this->paramsFor(PanTiltModel(pan, tilt), {}, panSpeed, tiltSpeed);
-        return parameters && this->begin(parameters.get(), {}, nullptr);
+        auto parameters = this->paramsFor(PanTiltModel(pan, tilt), {}, panSpeed, tiltSpeed);
+        return parameters && this->begin(std::move(parameters), {}, nullptr);
     }
 
 protected:
