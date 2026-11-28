@@ -152,7 +152,7 @@ public:
     bool issueGoTo(const double pan, const double tilt, const double panSpeed, const double tiltSpeed)
     {
         const auto parameters = this->paramsFor(PanTiltModel(pan, tilt), {}, panSpeed, tiltSpeed);
-        return parameters && this->begin(*parameters, {}, nullptr);
+        return parameters && this->begin(parameters.get(), {}, nullptr);
     }
 
 protected:

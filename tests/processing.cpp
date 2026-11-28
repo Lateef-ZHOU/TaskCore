@@ -217,10 +217,10 @@ int main(int argc, char **argv)
         void onFeed(const Feed &, RxTime) override {}
     };
     const OtherModel other;
-    if (device.begin(other, {}, {})) return 7;
+    if (device.begin(&other, {}, {})) return 7;
     for (int i = 0; i < 4; ++i) {
         parameters->runtime = {WorldModel(i * 90.0, 60.0), std::nullopt, "s", i == 3};
-        if (!device.begin(*parameters, [&](auto frame) {
+        if (!device.begin(parameters.get(), [&](auto frame) {
             const auto typed = std::dynamic_pointer_cast<const TestCollector>(frame);
             if (!typed || !typed->settled() || typed->processedOn() == app.thread() || QThread::currentThread() != app.thread())
                 qFatal("frame was not processed on the receive thread before completion");
