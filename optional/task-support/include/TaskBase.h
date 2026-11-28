@@ -256,7 +256,7 @@ protected:
         return RunAwaiter<GMBFamily>{lock, {{{order.parameters}, gimbal}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Results &moved,
+        const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Collectors &moved,
         const int beam, const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
