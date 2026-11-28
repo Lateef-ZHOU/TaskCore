@@ -253,7 +253,7 @@ protected:
         GMBFamily &gimbal, const Target &order, const int beam)
     {
         step(beam, Phase::Moving, order.message);
-        return RunAwaiter<GMBFamily>{lock, Request<GMBFamily, 1>{gimbal, {order.parameters}}};
+        return RunAwaiter<GMBFamily>{lock, {{gimbal, {order.parameters}}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         const GMBFamily &gimbal, Cards cards, const RunAwaiter<GMBFamily>::Results &moved,

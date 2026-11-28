@@ -127,7 +127,8 @@ private:
         while (true)
         {
             Q_EMIT this->logMessage(message);
-            const auto framed = co_await RunAwaiter<DAQFamily>{lock, request};
+            RunAwaiter<DAQFamily>::Requests requests{request};
+            const auto framed = co_await RunAwaiter<DAQFamily>{lock, std::move(requests)};
             if (framed.empty())
             {
                 Q_EMIT this->logMessage("采集失败 / 设备断开 / 已取消");
