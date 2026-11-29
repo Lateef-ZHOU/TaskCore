@@ -1,9 +1,6 @@
 #pragma once
 #include <memory>
-#include <string>
-#include <QObject>
-#include <QString>
-#include <QVariant>
+#include <vector>
 
 #include "FamilyBase.h"
 #include "ObjectPolicy.h"
@@ -18,39 +15,22 @@ public:
     void stop(const std::shared_ptr<const DeviceLock> &) final {}
 };
 
-// 手动设备沿用传输与锁。在族接口拒收任务，手动命令和收包仍由型号实现。
+// 型号的手动收发经过公共 Device；任务从 OthFamily 的接口进入并被拒收。
 template <HandleLike HandleT>
-class OthDevice : public HandleT, public FamilyDevice<DeviceBase, OthFamily>
+class OthDevice : public FamilyDevice<Device<HandleT, OthCollector>, OthFamily>
 {
-protected:
-    OthDevice(const std::string &name, const std::string &detail, QObject *parent)
-        : HandleT(parent), FamilyDevice<DeviceBase, OthFamily>(name, detail)
-    {
-        QObject::connect(this, &HandleT::connectionChanged, this, [this](HandleCore::ResourcePhase phase) {
-            if (phase == HandleCore::ResourcePhase::AboutToRelease)
-                this->dropLock();
-        });
-    }
+    using DeviceT = Device<HandleT, OthCollector>;
+    using DeviceT::start;
 
-    void PreDestruction() noexcept override
-    {
-        HandleT::close();
-        DeviceBase::PreDestruction();
-    }
+protected:
+    using FamilyDevice<DeviceT, OthFamily>::FamilyDevice;
 
 public:
-    // Qt 属性边界：无效 QVariant 表示未占用，QString（含空串）表示占用。
-    [[nodiscard]] QVariant qmlHolder() const
-    {
-        const auto owner = holder();
-        return owner ? QVariant(QString::fromStdString(*owner)) : QVariant();
-    }
+    using OthFamily::stop;
 
-    // 层级不变量：加锁的前提是 Handle 已激活。公开：设备页据此显示连接状态。
-    [[nodiscard]] bool isOpen() const noexcept final { return HandleT::isOpen(); }
-
-    using DeviceBase::handleView;
-    [[nodiscard]] const HandleBase &handleView() const & noexcept final { return *this; }
+private:
+    // 主动关闭的型号命令由型号自己的关闭通知处理。
+    [[nodiscard]] std::vector<std::vector<unsigned char>> stopCommands() const final { return {}; }
 };
 
 static_assert(FamilyLike<OthFamily> && StationaryObject<OthFamily>);

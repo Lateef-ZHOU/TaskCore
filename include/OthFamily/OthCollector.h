@@ -1,17 +1,25 @@
 #pragma once
-#include <variant>
+#include <memory>
 #include <type_traits>
+#include <variant>
+#include <vector>
 
+#include "ObjectPolicy.h"
 #include "RunBase.h"
 
-// 手动设备的族收集器只用于标识原型类型，族接口拒收任务。
-class OthCollector : public Collector<std::monostate>
+class OthCollector final : public Collector<std::monostate>
 {
-protected:
-    ~OthCollector() = default;
+public:
+    template<class Storage = OthCollector>
+    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const { return std::make_shared<Storage>(); }
+
+    [[nodiscard]] bool settled() const override { return true; }
+    [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
+    [[nodiscard]] int timeoutMs() const override { return NoWatchdogMs; }
+
+private:
+    void onFeed(const Feed &, RxTime) override {}
 };
 
-static_assert(CollectorFamily<OthCollector> && std::is_abstract_v<OthCollector>);
-static_assert(!std::is_destructible_v<OthCollector>);
-static_assert(!std::is_copy_constructible_v<OthCollector> && !std::is_copy_assignable_v<OthCollector>);
-static_assert(!std::is_move_constructible_v<OthCollector> && !std::is_move_assignable_v<OthCollector>);
+static_assert(CollectorLike<OthCollector> && StationaryObject<OthCollector>);
+static_assert(std::is_final_v<OthCollector> && std::is_default_constructible_v<OthCollector>);

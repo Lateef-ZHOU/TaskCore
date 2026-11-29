@@ -8,9 +8,9 @@
 
 ## Oth 手动设备族
 
-镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 直接继承型号 Handle，通过 `FamilyDevice<DeviceBase, OthFamily>` 绑定设备身份和族接口。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
+镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 通过 `FamilyDevice<Device<HandleT, OthCollector>, OthFamily>` 接入公共 Device 的收包、验锁和关闭链。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
 
-`OthFamily` 与 GMB、DAQ 共用 `FamilyBase` 模板。`OthCollector` 是抽象族类型。任务接口 `begin()` 总是返回 `false`，不会触发完成回调；`stop(lock)` 对手动设备为空操作。独立设备后端通过 `Lidar::OthFamily` 使用这些头文件，只依赖 DeviceCore。
+`OthFamily` 与 GMB、DAQ 共用 `FamilyBase` 模板。`OthCollector` 是两个型号共用的具体 final 类型。它没有数据成员，`onFeed()` 为空操作，`settled()` 恒为 true，启停命令表为空，时限为 `NoWatchdogMs`。任务接口 `begin()` 总是返回 `false`，不会触发完成回调；`stop(lock)` 对手动设备为空操作。设备实例含有公共运行槽和看门狗；族拒单时运行槽保持为空，手动收包照常由型号的 onStream 处理。独立设备后端通过 `Lidar::OthFamily` 使用这些头文件，只依赖 DeviceCore。
 
 ## 型号预参与逐束实参
 

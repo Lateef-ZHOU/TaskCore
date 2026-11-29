@@ -48,11 +48,10 @@ static_assert(!CanNameCollectingDevice<ContractCollectorBase, ContractFamily>);
 static_assert(!CanNameCollectingDevice<int, ContractFamily>);
 static_assert(!CanNameCollectingDevice<MatchingCollector, int>);
 
-static_assert(CollectorFamily<OthCollector> && !CollectorLike<OthCollector>);
+static_assert(CollectorLike<OthCollector> && std::is_final_v<OthCollector>);
 using ManualHandle = Handle<int, int>;
 using ManualDevice = OthDevice<ManualHandle>;
-static_assert(std::derived_from<ManualDevice, ManualHandle>);
-static_assert(std::derived_from<ManualDevice, FamilyDevice<DeviceBase, OthFamily>>);
+static_assert(std::derived_from<ManualDevice, FamilyDevice<Device<ManualHandle, OthCollector>, OthFamily>>);
 template<class T>
 concept CanStartOth = requires(T &device, std::shared_ptr<const OthCollector> prototype) {
     device.start(prototype, {}, {});
@@ -72,6 +71,11 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     if (!QMetaType::fromType<WorldModel>().isValid()
         || !QMetaType::fromType<PanTiltModel>().isValid()) return 37;
+    const OthCollector prototype;
+    const auto attempt = prototype.makeSelf();
+    if (!attempt || !attempt->settled() || !attempt->feed({}, RxTime{})
+        || !attempt->buildStart().empty() || !attempt->buildStop().empty() || attempt->timeoutMs() != NoWatchdogMs)
+        return 2;
     const auto now = std::chrono::system_clock::now();
     Frame frame{now, 1.0};
     frame[0] = LinAlg::Vec3{1,2,3};
