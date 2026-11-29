@@ -49,14 +49,15 @@ static_assert(!CanNameCollectingDevice<int, ContractFamily>);
 static_assert(!CanNameCollectingDevice<MatchingCollector, int>);
 
 static_assert(CollectorFamily<OthCollector> && !CollectorLike<OthCollector>);
-using Endpoint = DeviceEndpoint<Handle<int, int>>;
-using ManualDevice = OthDevice<Handle<int, int>>;
-static_assert(std::derived_from<ManualDevice, FamilyDevice<Endpoint, OthFamily>>);
+using ManualHandle = Handle<int, int>;
+using ManualDevice = OthDevice<ManualHandle>;
+static_assert(std::derived_from<ManualDevice, ManualHandle>);
+static_assert(std::derived_from<ManualDevice, FamilyDevice<DeviceBase, OthFamily>>);
 template<class T>
 concept CanStartOth = requires(T &device, std::shared_ptr<const OthCollector> prototype) {
     device.start(prototype, {}, {});
 };
-static_assert(!CanStartOth<Endpoint> && !CanStartOth<ManualDevice>);
+static_assert(!CanStartOth<ManualDevice>);
 template<class T>
 concept CanBorrowDevice = requires(T &&device) { std::forward<T>(device).deviceView(); };
 static_assert(CanBorrowDevice<ManualDevice &> && !CanBorrowDevice<ManualDevice>);

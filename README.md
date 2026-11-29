@@ -4,11 +4,11 @@
 
 ## 设备族的共同继承链
 
-`DeviceEndpoint<H>` 提供传输、锁与 Qt 属性读口。三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出同一个端点。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时由收集设备先摘运行槽并发送停机命令，再释锁，最后向原请求回报空结果。
+三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时由收集设备先摘运行槽并发送停机命令，再释锁，最后向原请求回报空结果。
 
 ## Oth 手动设备族
 
-镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 通过 `FamilyDevice<DeviceEndpoint<HandleT>, OthFamily>` 接入。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
+镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 直接继承型号 Handle，通过 `FamilyDevice<DeviceBase, OthFamily>` 绑定设备身份和族接口。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
 
 `OthFamily` 与 GMB、DAQ 共用 `FamilyBase` 模板。`OthCollector` 是抽象族类型。任务接口 `begin()` 总是返回 `false`，不会触发完成回调；`stop(lock)` 对手动设备为空操作。独立设备后端通过 `Lidar::OthFamily` 使用这些头文件，只依赖 DeviceCore。
 
