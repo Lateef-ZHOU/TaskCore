@@ -258,7 +258,7 @@ protected:
         GMBFamily &gimbal, const Target &order, const int beam)
     {
         step(beam, Phase::Moving, order.message);
-        return RunAwaiter<GMBFamily>{lock, {{{order.parameters}, gimbal}}};
+        return RunAwaiter<GMBFamily>{lock, {{order.parameters, gimbal}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
         const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Collectors &moved,
@@ -274,7 +274,7 @@ protected:
         {
             const auto name = dynamic_cast<const QObject &>(device).objectName().toStdString();
             prototype->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
-            requests.push_back({{prototype}, device});
+            requests.push_back({prototype, device});
         }
         return RunAwaiter<DAQFamily>{lock, std::move(requests)};
     }
