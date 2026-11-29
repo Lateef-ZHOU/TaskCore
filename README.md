@@ -1,6 +1,12 @@
 # FamilyCore
 
-设备族库：GMB 云台族与 DAQ 采集卡族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
+设备族库包含 GMB 云台族、DAQ 采集卡族和 Oth 手动设备族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
+
+## Oth 手动设备族
+
+镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
+
+`OthFamily` 与 GMB、DAQ 共用 `FamilyBase` 模板。`OthCollector` 是抽象族类型。任务接口 `begin()` 总是返回 `false`，不会触发完成回调；`stop(lock)` 对手动设备为空操作。独立设备后端通过 `Lidar::OthFamily` 使用这些头文件，只依赖 DeviceCore。
 
 ## 型号预参与逐束实参
 

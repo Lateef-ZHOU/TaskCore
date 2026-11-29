@@ -11,6 +11,7 @@ include(cmake/Dependencies.cmake)
 if(NOT TARGET Lidar::DeviceCore OR NOT TARGET Lidar::Algorithm)
     message(FATAL_ERROR "FamilyCore requires Lidar::DeviceCore and Lidar::Algorithm")
 endif()
+add_subdirectory(optional/oth-family)
 add_library(LidarFamilyCore STATIC
     include/GMBFamily/GMBDevice.h)
 set_target_properties(LidarFamilyCore PROPERTIES AUTOMOC ON)
@@ -29,7 +30,7 @@ FetchContent_Declare(lidar_rapidjson
 FetchContent_MakeAvailable(lidar_rapidjson)
 target_include_directories(LidarFamilyCore SYSTEM PUBLIC "${lidar_rapidjson_SOURCE_DIR}/include")
 configure_file("${lidar_rapidjson_SOURCE_DIR}/license.txt" "${CMAKE_BINARY_DIR}/licenses/RapidJSON.txt" COPYONLY)
-target_link_libraries(LidarFamilyCore PUBLIC Lidar::DeviceCore Lidar::FamilyModels OpenMP::OpenMP_CXX Boost::circular_buffer)
+target_link_libraries(LidarFamilyCore PUBLIC Lidar::OthFamily Lidar::FamilyModels OpenMP::OpenMP_CXX Boost::circular_buffer)
 
 option(FAMILYCORE_WITH_TASK_SUPPORT "Build the optional acquisition-task business base" OFF)
 option(FAMILYCORE_WITH_QML "Build optional family controls and task reference pages" OFF)

@@ -11,6 +11,7 @@
 #include "RunBase.h"
 #include "DAQFamily/DAQDevice.h"
 #include "GMBFamily/GMBDevice.h"
+#include "OthFamily/OthDevice.h"
 #include "DAQFamily/DAQFrames.h"
 static_assert(FamilyLike<GMBFamily>);
 static_assert(FamilyLike<DAQFamily>);
@@ -46,6 +47,9 @@ static_assert(!CanNameFamilyDevice<MatchingCollector, FamilyBase<OtherCollectorB
 static_assert(!CanNameFamilyDevice<ContractCollectorBase, ContractFamily>);
 static_assert(!CanNameFamilyDevice<int, ContractFamily>);
 static_assert(!CanNameFamilyDevice<MatchingCollector, int>);
+
+static_assert(CollectorFamily<OthCollector> && !CollectorLike<OthCollector>);
+static_assert(std::derived_from<OthDevice<Handle<int, int>>, OthFamily>);
 }
 using ProbeRange = LinearMapping<100.0, 25.0, 1>;
 using Frame = WindProfileFrame<ProbeRange>;
