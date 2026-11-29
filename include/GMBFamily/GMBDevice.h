@@ -126,11 +126,11 @@ private:
     WorldModel mounting_;
 };
 
-// 模板层经 FamilyDevice 继承具体 Device 与族基，负责标定、定位请求与收包接入；Collector 由 Device 按参数构造。
+// 模板层经 CollectingFamilyDevice 接入运行槽和族接口，负责标定、定位请求与收包接入；Collector 由 Device 按参数构造。
 // 型号负责解析协议、检查行程和组装命令。
 // 本层没有需要单独清理的线程源，不声明预析构；末端析构首句调用 Device 的预析构链。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
-class GMBDevice : public FamilyDevice<HandleT, CollectorT, GMBFamily>
+class GMBDevice : public CollectingFamilyDevice<HandleT, CollectorT, GMBFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
@@ -143,7 +143,7 @@ protected:
     }
 
     GMBDevice(const std::string &name, const std::string &subtitle, QObject *parent)
-        : FamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
+        : CollectingFamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
 
 public:
     // 设备页手动前往：模板层完成 QML 值到强类型的边界转换，末端仅提供同名 Qt 槽。参数经 paramsFor 造出后

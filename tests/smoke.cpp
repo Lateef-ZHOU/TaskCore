@@ -38,18 +38,28 @@ using MatchingCollector = ContractCollector<ContractCollectorBase>;
 using ForeignCollector = ContractCollector<OtherCollectorBase>;
 using ContractFamily = FamilyBase<ContractCollectorBase>;
 template<class C, class F>
-concept CanNameFamilyDevice = requires { typename FamilyDevice<Handle<int, int>, C, F>; };
+concept CanNameCollectingDevice = requires { typename CollectingFamilyDevice<Handle<int, int>, C, F>; };
 static_assert(CollectorLike<MatchingCollector> && CollectorLike<ForeignCollector>);
-static_assert(CanNameFamilyDevice<MatchingCollector, ContractFamily>);
+static_assert(CanNameCollectingDevice<MatchingCollector, ContractFamily>);
 // 相同 Params 不能替代族归属；相同族归属也不能替代精确请求类型。
-static_assert(!CanNameFamilyDevice<ForeignCollector, ContractFamily>);
-static_assert(!CanNameFamilyDevice<MatchingCollector, FamilyBase<OtherCollectorBase>>);
-static_assert(!CanNameFamilyDevice<ContractCollectorBase, ContractFamily>);
-static_assert(!CanNameFamilyDevice<int, ContractFamily>);
-static_assert(!CanNameFamilyDevice<MatchingCollector, int>);
+static_assert(!CanNameCollectingDevice<ForeignCollector, ContractFamily>);
+static_assert(!CanNameCollectingDevice<MatchingCollector, FamilyBase<OtherCollectorBase>>);
+static_assert(!CanNameCollectingDevice<ContractCollectorBase, ContractFamily>);
+static_assert(!CanNameCollectingDevice<int, ContractFamily>);
+static_assert(!CanNameCollectingDevice<MatchingCollector, int>);
 
 static_assert(CollectorFamily<OthCollector> && !CollectorLike<OthCollector>);
-static_assert(std::derived_from<OthDevice<Handle<int, int>>, OthFamily>);
+using Endpoint = DeviceEndpoint<Handle<int, int>>;
+using ManualDevice = OthDevice<Handle<int, int>>;
+static_assert(std::derived_from<ManualDevice, FamilyDevice<Endpoint, OthFamily>>);
+template<class T>
+concept CanStartOth = requires(T &device, std::shared_ptr<const OthCollector> prototype) {
+    device.start(prototype, {}, {});
+};
+static_assert(!CanStartOth<Endpoint> && !CanStartOth<ManualDevice>);
+template<class T>
+concept CanBorrowDevice = requires(T &&device) { std::forward<T>(device).deviceView(); };
+static_assert(CanBorrowDevice<ManualDevice &> && !CanBorrowDevice<ManualDevice>);
 }
 using ProbeRange = LinearMapping<100.0, 25.0, 1>;
 using Frame = WindProfileFrame<ProbeRange>;

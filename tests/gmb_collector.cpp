@@ -1,6 +1,6 @@
 #include <vector>
 #include <algorithm>
-#include "GMBFamily/GMBCollector.h"
+#include "GMBFamily/GMBDevice.h"
 #include <QtLogging>
 #include <chrono>
 #include <thread>
@@ -48,6 +48,9 @@ static_assert(std::is_same_v<decltype(std::declval<const TestCollector &>().meas
 template<class P> concept HasTarget = requires(const P &p) { p.parameters.target; };
 static_assert(!HasTarget<GMBCollector> && HasTarget<TestCollector>);
 static_assert(GMBCollectorLike<TestCollector>);
+using ProbeHandle = Handle<int, int>;
+static_assert(std::derived_from<GMBDevice<ProbeHandle, TestCollector>,
+                                CollectingFamilyDevice<ProbeHandle, TestCollector, GMBFamily>>);
 static_assert(!HasPublicClock<TestCollector> && !HasTargetGetter<TestCollector> && !CanFeedConst<TestCollector>);
 static_assert(!std::is_copy_constructible_v<TestCollector> && !std::is_move_constructible_v<TestCollector>
               && !std::is_copy_assignable_v<TestCollector> && !std::is_move_assignable_v<TestCollector>);

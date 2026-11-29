@@ -38,7 +38,7 @@ public:
 // 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
 // 具体官邸消费完成帧，向各自的图页发布结果。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
-class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
+class DAQDevice : public CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
@@ -50,7 +50,7 @@ protected:
     }
 
     DAQDevice(const std::string &name, const std::string &subtitle, QObject *parent)
-        : FamilyDevice<HandleT, CollectorT, DAQFamily>(name, subtitle, parent)
+        : CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>(name, subtitle, parent)
     {
         static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
     }

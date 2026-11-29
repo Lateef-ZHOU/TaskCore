@@ -2,9 +2,13 @@
 
 设备族库包含 GMB 云台族、DAQ 采集卡族和 Oth 手动设备族。11-14 及更早的历史条目见[归档](docs/archive/README-2026-11-19.md)。
 
+## 设备族的共同继承链
+
+`DeviceEndpoint<H>` 提供传输、锁与 Qt 属性读口。三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出同一个端点。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时由收集设备先摘运行槽并发送停机命令，再释锁，最后向原请求回报空结果。
+
 ## Oth 手动设备族
 
-镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
+镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 通过 `FamilyDevice<DeviceEndpoint<HandleT>, OthFamily>` 接入。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。
 
 `OthFamily` 与 GMB、DAQ 共用 `FamilyBase` 模板。`OthCollector` 是抽象族类型。任务接口 `begin()` 总是返回 `false`，不会触发完成回调；`stop(lock)` 对手动设备为空操作。独立设备后端通过 `Lidar::OthFamily` 使用这些头文件，只依赖 DeviceCore。
 
@@ -356,7 +360,7 @@ CNR 与常规数值元数据沿用六位有效数字的通用格式，非均匀�
 
 ## 继承、请求与线程契约
 
-GMBFamily / DAQFamily 是纯 C++ 族接口，继承 `FamilyBase<Params, CollectorBase>`。FamilyDevice 同时继承具体 Device 与族接口，实现 `deviceView()`、`begin()` 和 `stop()`。任务从非 const 左值族对象借用 `DeviceBase&` 管理设备锁。安装标定经 `deviceView().handleView()` 借用 `const HandleBase&` 发出日志。GMBDevice / DAQDevice 实现各族业务，具体官邸为 final Qt 末端。唯一 QObject 来自 Handle，不再另持 Core，也没有 onStream/onConsume 回调成员。
+GMBFamily、DAQFamily 与 OthFamily 都继承 `FamilyBase<CollectorBase>`。FamilyDevice 实现 `deviceView()`，CollectingFamilyDevice 实现收集族的 `begin()` 和 `stop()`。任务从非 const 左值族对象借用 `DeviceBase&` 管理设备锁。安装标定经 `deviceView().handleView()` 借用 `const HandleBase&` 发出日志。GMBDevice / DAQDevice 实现各族业务，具体官邸为 final Qt 末端。唯一 QObject 来自 Handle，不再另持 Core，也没有 onStream/onConsume 回调成员。
 
 官邸 paramsFor 校验并返回不可变的 GMBParameters / DAQParameters；协程按设备保存请求，经 begin 交 Device::start。Device 首次启动与看门狗重试都通过 const Params& 构造本型号 Collector，不保留轻量原型或 makeSelf 路径。完成结果以只读族基份额交等待器，具体消费仍保留型号类型。
 

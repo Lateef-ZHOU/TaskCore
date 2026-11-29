@@ -163,6 +163,8 @@ private:
         DAQDevice::PreDestruction();
     }
 };
+static_assert(std::derived_from<TestDevice, CollectingFamilyDevice<TestHandle, TestCollector, DAQFamily>>);
+static_assert(std::derived_from<TestDevice, FamilyDevice<Device<TestHandle, TestCollector>, DAQFamily>>);
 template<class P> concept HasAccumulation = requires(P &p) { p.accumSec; };
 template<class P> concept ChangesAccumulation = requires(P &p) { p.accumSec = 2; };
 static_assert(!HasAccumulation<DAQCollector> && HasAccumulation<TestCollector>);
@@ -186,6 +188,10 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     TestDevice device;
+    DAQFamily &family = device;
+    if (&family.deviceView() != static_cast<DeviceBase *>(&device)
+        || &family.deviceView().handleView() != static_cast<const HandleBase *>(&device))
+        qFatal("DAQ family view must borrow the device and its transport");
     int spectra = 0, radials = 0, profiles = 0, completed = 0;
     std::weak_ptr<const TestSpectrum> notifiedSpectrum;
     QObject::connect(&device, &TestDevice::channelsReady, &app, [&](const TestDevice::Channels &channels) {
@@ -217,10 +223,10 @@ int main(int argc, char **argv)
         int timeoutMs() const override { return 0; }
         void onFeed(const Feed &, RxTime) override {}
     };
-    if (device.begin(std::make_shared<const OtherModel>(), {}, {})) return 7;
+    if (family.begin(std::make_shared<const OtherModel>(), {}, {})) return 7;
     for (int i = 0; i < 4; ++i) {
         parameters->runtime = {WorldModel(i * 90.0, 60.0), std::nullopt, "s", i == 3};
-        if (!device.begin(parameters, [&](auto frame) {
+        if (!family.begin(parameters, [&](auto frame) {
             const auto typed = std::dynamic_pointer_cast<const TestCollector>(frame);
             if (!typed || !typed->settled() || typed->processedOn() == app.thread() || QThread::currentThread() != app.thread())
                 qFatal("frame was not processed on the receive thread before completion");

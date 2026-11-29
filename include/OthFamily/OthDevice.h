@@ -2,8 +2,6 @@
 #include <memory>
 #include <string>
 #include <QObject>
-#include <QString>
-#include <QVariant>
 
 #include "FamilyBase.h"
 #include "ObjectPolicy.h"
@@ -20,11 +18,11 @@ public:
 
 // 手动设备沿用传输与锁。在族接口拒收任务，手动命令和收包仍由型号实现。
 template <HandleLike HandleT>
-class OthDevice : public HandleT, public DeviceBase, public OthFamily
+class OthDevice : public FamilyDevice<DeviceEndpoint<HandleT>, OthFamily>
 {
 protected:
     OthDevice(const std::string &name, const std::string &detail, QObject *parent)
-        : HandleT(parent), DeviceBase(name, detail)
+        : FamilyDevice<DeviceEndpoint<HandleT>, OthFamily>(name, detail, parent)
     {
         QObject::connect(this, &HandleT::connectionChanged, this, [this](HandleCore::ResourcePhase phase) {
             if (phase == HandleCore::ResourcePhase::AboutToRelease)
@@ -36,21 +34,6 @@ protected:
     {
         HandleT::close();
         DeviceBase::PreDestruction();
-    }
-
-public:
-    [[nodiscard]] bool isOpen() const noexcept final { return HandleT::isOpen(); }
-
-    using DeviceBase::handleView;
-    [[nodiscard]] const HandleBase &handleView() const & noexcept final { return *this; }
-
-    using OthFamily::deviceView;
-    [[nodiscard]] DeviceBase &deviceView() & noexcept final { return *this; }
-
-    [[nodiscard]] QVariant qmlHolder() const
-    {
-        const auto owner = holder();
-        return owner ? QVariant(QString::fromStdString(*owner)) : QVariant();
     }
 };
 
