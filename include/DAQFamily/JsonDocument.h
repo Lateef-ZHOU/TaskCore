@@ -142,10 +142,7 @@ class JsonDocument final : public JsonObject<N>
 public:
     using JsonObject<N>::JsonObject;
 
-    JsonDocument(const JsonDocument &) = delete;
-    JsonDocument &operator=(const JsonDocument &) = delete;
-    JsonDocument(JsonDocument &&) = delete;
-    JsonDocument &operator=(JsonDocument &&) = delete;
+    DISABLE_COPY_MOVE(JsonDocument)
 
     [[nodiscard]] bool save(const std::filesystem::path &path) const
     {
