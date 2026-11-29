@@ -261,11 +261,11 @@ protected:
         return RunAwaiter<GMBFamily>{lock, {{order.parameters, gimbal}}};
     }
     [[nodiscard]] RunAwaiter<DAQFamily> acquireAt(const std::shared_ptr<DeviceLock> &lock,
-        const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Collectors &moved,
+        const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Requests &moved,
         const int beam, const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
         step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
-        const auto measured = moved.front()->measured();
+        const auto measured = moved.front().front()->measured();
         const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
         // 每束复用启动时逐卡签发的预参，begin 同步复制本次实参，保存目录由该卡身份和本次会话时间决定。
         RunAwaiter<DAQFamily>::Requests requests;
