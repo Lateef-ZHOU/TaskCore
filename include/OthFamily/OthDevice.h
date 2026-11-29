@@ -1,6 +1,5 @@
 #pragma once
 #include <memory>
-#include <vector>
 
 #include "FamilyBase.h"
 #include "ObjectPolicy.h"
@@ -27,10 +26,6 @@ protected:
 
 public:
     using OthFamily::stop;
-
-private:
-    // 主动关闭的型号命令由型号自己的关闭通知处理。
-    [[nodiscard]] std::vector<std::vector<unsigned char>> stopCommands() const final { return {}; }
 };
 
 static_assert(FamilyLike<OthFamily> && StationaryObject<OthFamily>);

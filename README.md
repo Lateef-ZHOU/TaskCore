@@ -4,7 +4,9 @@
 
 ## 设备族的共同继承链
 
-三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时由收集设备先摘运行槽并发送停机命令，再释锁，最后向原请求回报空结果。
+三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时先摘运行槽，有单且在线才发该 Collector 的停机命令，再释锁并向原单回报空结果。
+
+云台的 `issueStop()` 是设备页的显式停机入口。验锁后，若摘到了活动定位单，就用该单的 `buildStop()` 停机并撤单一次；若没有运行单，在线时直接发送型号的 `stopCommands()`。视强点动松手、铭辰扇扫和循环的“立即停止”都走这个入口。仅关闭连接不会代替对直发运动的手动停机。
 
 ## Oth 手动设备族
 

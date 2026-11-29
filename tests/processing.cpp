@@ -133,7 +133,6 @@ public:
         if (accumSec < 1 || accumSec > 10) return {};
         return this->parametersForModel(accumSec);
     }
-    std::vector<std::vector<unsigned char>> stopCommands() const override { return {}; }
 Q_SIGNALS:
     void lockChanged(HandleCore::ResourcePhase) override;
     void channelsReady(const Channels &channels);

@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 #include <QMetaObject>
 #include <QObject>
 
@@ -157,9 +158,16 @@ public:
     }
 
 protected:
-    // 设备页停止 = 撤 run：Device 无条件发停机命令（无 run 时用型号的 stopCommands），对直发的扫描 / 旋转
-    // 同样有效。不持锁：设备正被任务占用时 Device 验锁拒绝，返回 false。
-    bool issueStop() { return DeviceT::stop({}); }
+    // 设备页显式停机也覆盖直发的点动、扇扫和循环。活动定位单已发过停机命令。
+    bool issueStop()
+    {
+        if (!this->lockMatches({})) return false;
+        if (!this->stopActiveRun() && HandleT::isOpen())
+            (void)HandleT::send(stopCommands());
+        return true;
+    }
+
+    [[nodiscard]] virtual std::vector<std::vector<unsigned char>> stopCommands() const = 0;
 
 private:
 
