@@ -4,7 +4,7 @@
 
 ## 设备族的共同继承链
 
-三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时先摘运行槽，有单且在线才发该 Collector 的停机命令，再释锁并向原单回报空结果。
+三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时先摘运行槽，有单就把该 Collector 的停机命令交给 Handle 发送，再释锁并向原单回报空结果。
 
 DAQDevice 在自己的预析构覆写中用 `HandleLifecycleLayer` 检查钩子，先取消单卡测试，再接续直接父层。GMBDevice 和 OthDevice 沿用 Device 的实现。各族具体官邸在自己的覆写处直接使用 `FinalLifecycleLayer`，同时指定 `HandleBase` 和 `DeviceBase`。
 
