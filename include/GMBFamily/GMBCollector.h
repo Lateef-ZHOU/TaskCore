@@ -74,6 +74,9 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
+    // 族基没有具体的停机报文，型号须提供自己的公开静态 buildStop。
+    using Collector<PanTiltModel>::buildStop;
+
     // [worker] 每口先记录实测位形；圈外样本（距离大于容差）清空区间，圈内样本首次进圈时记起点、
     // 每次推进末次时刻。settled 统一判断首末间隔；完成后 Collector::feed 不再调用本口，实测结果也随之冻结。
     // RxTime 是可能被校时调整的墙钟；这里量等待时长，使用处理样本时的单调钟。
@@ -102,4 +105,5 @@ private:
 };
 
 template <typename C>
-concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>;
+concept GMBCollectorLike = std::derived_from<C, GMBCollector> && CollectorLike<C>
+    && requires { { C::buildStop() } -> std::same_as<std::vector<std::vector<unsigned char>>>; };

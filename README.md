@@ -8,7 +8,7 @@
 
 DAQDevice 在自己的预析构覆写中用 `HandleLifecycleLayer` 检查钩子，先取消单卡测试，再接续直接父层。GMBDevice 和 OthDevice 沿用 Device 的实现。各族具体官邸在自己的覆写处直接使用 `FinalLifecycleLayer`，同时指定 `HandleBase` 和 `DeviceBase`。
 
-云台的 `issueStop()` 是设备页的显式停机入口。验锁后，若摘到了活动定位单，就用该单的 `buildStop()` 停机并撤单一次；若没有运行单，在线时直接发送型号的 `stopCommands()`。视强点动松手、铭辰扇扫和循环的“立即停止”都走这个入口。仅关闭连接不会代替对直发运动的手动停机。
+云台面板的 `issueGoTo` 接收本型号 `paramsFor` 校验得到的 Collector，用 `buildStart()` 生成定位命令；`issueStop` 使用具体型号的静态 `buildStop()`。二者都把命令表和空令牌交给 `Device::send`，返回实际发送结果。手动定位只发本次指令，不创建运行单或看门狗；手动停止不撤单。协程仍通过 `begin` 下单、等待到位；任务撤单与活动运行单关闭时使用同一型号的停机命令。
 
 设备和族的引用只提供操作与观察，GMB、DAQ、Oth 族接口及其中间设备模板的析构为 protected。`TaskBase` 是临时例外：生命周期用例仍用 `std::unique_ptr<TaskBase>` 销毁挂起的任务；它的公开虚析构和复制、移动禁令在本类单独断言。收口条件见主程序待办「TaskBase 的公开析构」。
 

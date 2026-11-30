@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "GMBFamily/GimbalModel.h"
 #include "RunBase.h" // Collector 契约基类
@@ -30,6 +31,9 @@ public:
         bool sync = false;
     };
     Runtime runtime;
+
+    // DAQ 停止可以携带当前尝试的请求号；经族基份额调用时仍使用该实例的命令。
+    [[nodiscard]] virtual std::vector<std::vector<unsigned char>> buildStop() const { return Collector::buildStop(); }
 
     // 当前帧的到料时刻由型号按协议确定；完成后供落盘文件名和风廓线时间轴使用。
     [[nodiscard]] RxTime frameTime() const noexcept { return frameTime_; }

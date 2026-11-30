@@ -32,7 +32,7 @@ public:
     }
 
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return TestModel::startOf(parameters); }
-    [[nodiscard]] std::vector<std::vector<unsigned char>> buildStop() const override { return TestModel::stopOf(); }
+    [[nodiscard]] static std::vector<std::vector<unsigned char>> buildStop() { return TestModel::stopOf(); }
     [[nodiscard]] int timeoutMs() const override { return TestModel::timeoutMs; }
 private:
     const GMBMotion &motion() const & noexcept override { return parameters; }
@@ -47,6 +47,8 @@ static_assert(std::is_same_v<decltype(std::declval<TestCollector &>().measured()
 static_assert(std::is_same_v<decltype(std::declval<const TestCollector &>().measured()), std::optional<PanTiltModel>>);
 template<class P> concept HasTarget = requires(const P &p) { p.parameters.target; };
 static_assert(!HasTarget<GMBCollector> && HasTarget<TestCollector>);
+template<class C> concept HasStaticStop = requires { C::buildStop(); };
+static_assert(!HasStaticStop<GMBCollector> && HasStaticStop<TestCollector>);
 static_assert(GMBCollectorLike<TestCollector>);
 using ProbeHandle = Handle<int, int>;
 static_assert(RestrictedStationaryObject<GMBDevice<ProbeHandle, TestCollector>>);
@@ -66,11 +68,11 @@ int main()
     const GMBMotion parameters(key, target, hold, 10, 5);
     TestCollector stopped(parameters), reentered(parameters);
     auto startCommands = stopped.buildStart();
-    auto stopCommands = stopped.buildStop();
+    auto stopCommands = TestCollector::buildStop();
     startCommands.front().front() = 0xff;
     stopCommands.front().clear();
     require(stopped.buildStart() == TestModel::startOf(parameters)
-            && stopped.buildStop() == TestModel::stopOf(),
+            && TestCollector::buildStop() == TestModel::stopOf(),
             "returned command bytes aliased the collector cache");
     TestCollector minimum(GMBMotion(key, target, std::chrono::milliseconds(0), 10, 5));
     TestCollector longer(GMBMotion(key, target, hold + std::chrono::seconds(1), 10, 5));
@@ -95,7 +97,7 @@ int main()
             && retry.parameters.target.pan() == target.pan() && retry.parameters.target.tilt() == target.tilt()
             && retry.parameters.hold == hold && retry.parameters.panSpeed == 10
             && retry.parameters.tiltSpeed == 5 && retry.buildStart() == stopped.buildStart()
-            && retry.buildStop() == stopped.buildStop() && retry.timeoutMs() == stopped.timeoutMs(),
+            && retry.timeoutMs() == stopped.timeoutMs(),
             "retry copied observations or lost request parameters");
     require(!retry.feed(inside, at) && !reentered.feed(inside, at), "retry or reentry retained the old hold interval");
     require(minimum.feed(inside, at) && !longer.feed(inside, at), "minimum or configured hold changed");

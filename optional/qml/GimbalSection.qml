@@ -4,8 +4,8 @@
 // 具体型号动作由官邸单独组织，不要求继承固定的设备族页面。
 //
 // 数据来自设备的主线程 anglesReady 信号，与角度图各自订阅；读数不依赖图表存在。
-// 定位在编辑完成后经 issueGoTo 启动运行槽与型号看门狗；不持锁、不等待完成，页面不处理返回值。
-// 被任务占用时由底层验锁拒绝并记录原因；停止经 issueStop 撤单，标定经 setMounting 验锁写入。
+// 编辑完成后 issueGoTo 直发定位，issueStop 直发停机。两者由 Device::send 以空令牌验锁。
+// 标定经 setMounting 验锁写入。
 // 界面不做门控。
 import QtQuick
 import Lidar.UI
