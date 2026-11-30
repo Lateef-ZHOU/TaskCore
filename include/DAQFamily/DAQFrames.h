@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "GaussFit.h"
+#include "GaussianFit.h"
 #include "Matrix.h"
 #include "DataArrays.h"
 #include "Grid2D.h"
