@@ -6,6 +6,8 @@
 
 三个族都通过 `FamilyDevice<设备实现, 族接口>` 借出设备自身的 `DeviceBase&`。DAQ 和 GMB 的设备实现是 `Device<H,C>`，经 `CollectingFamilyDevice<H,C,F>` 验型、下单和撤单。主动关闭时先摘运行槽，有单且在线才发该 Collector 的停机命令，再释锁并向原单回报空结果。
 
+DAQDevice 在自己的预析构覆写中用 `HandleLifecycleLayer` 检查钩子，先取消单卡测试，再接续直接父层。GMBDevice 和 OthDevice 沿用 Device 的实现。
+
 云台的 `issueStop()` 是设备页的显式停机入口。验锁后，若摘到了活动定位单，就用该单的 `buildStop()` 停机并撤单一次；若没有运行单，在线时直接发送型号的 `stopCommands()`。视强点动松手、铭辰扇扫和循环的“立即停止”都走这个入口。仅关闭连接不会代替对直发运动的手动停机。
 
 设备和族的引用只提供操作与观察，GMB、DAQ、Oth 族接口及其中间设备模板的析构为 protected。`TaskBase` 是临时例外：生命周期用例仍用 `std::unique_ptr<TaskBase>` 销毁挂起的任务；它的公开虚析构和复制、移动禁令在本类单独断言。收口条件见主程序待办「TaskBase 的公开析构」。

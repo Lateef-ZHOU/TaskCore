@@ -55,14 +55,12 @@ protected:
     }
 
     DAQDevice(const std::string &name, const std::string &subtitle, QObject *parent)
-        : Base(name, subtitle, parent)
-    {
-        static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
-    }
+        : Base(name, subtitle, parent) {}
 
     // 本层的访问源是测试协程：它借用设备锁和等待器，先于 Device 层撤销。
     void PreDestruction() noexcept override
     {
+        static_assert(HandleLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
         cancelTest();
         Base::PreDestruction();
     }

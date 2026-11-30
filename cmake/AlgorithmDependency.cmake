@@ -3,6 +3,6 @@ include(FetchContent)
 if(NOT TARGET Lidar::Algorithm)
     FetchContent_Declare(lidar_algorithm
         GIT_REPOSITORY https://github.com/Lateef-ZHOU/Algorithm.git
-        GIT_TAG d50e21734b75669d0aaac0d1dcc1ba69a064d7b3)
+        GIT_TAG c18f74ee78ac4fd153a36dfc762e1c0c47671094)
     FetchContent_MakeAvailable(lidar_algorithm)
 endif()
