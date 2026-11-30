@@ -306,4 +306,9 @@ private:
     std::unique_ptr<DeviceCoro> coro_; // 最先析构，覆盖基类自身状态的寿命。
 };
 
-static_assert(StationaryObject<TaskBase> && std::has_virtual_destructor_v<TaskBase>);
+// 临时例外：任务生命周期用例仍通过 unique_ptr<TaskBase> 销毁挂起的具体任务。
+// 收口后将此处换回 StationaryObject<TaskBase>；见主程序待办「TaskBase 的公开析构」。
+static_assert(!StationaryObject<TaskBase> && std::is_abstract_v<TaskBase>
+    && std::is_destructible_v<TaskBase> && std::has_virtual_destructor_v<TaskBase>
+    && !std::is_copy_constructible_v<TaskBase> && !std::is_move_constructible_v<TaskBase>
+    && !std::is_copy_assignable_v<TaskBase> && !std::is_move_assignable_v<TaskBase>);

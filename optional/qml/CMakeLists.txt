@@ -10,7 +10,7 @@ endif()
 if(NOT TARGET Lidar::ChartCore)
     FetchContent_Declare(lidar_chartcore
         GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
-        GIT_TAG cd2f65f4a2c25c7c4aef57090a68a7f0e16cc2f2)
+        GIT_TAG acdd5ba48f3c3747dbd8e0ff4849ed3558ca4941)
     FetchContent_MakeAvailable(lidar_chartcore)
 endif()
 set(import_paths)
