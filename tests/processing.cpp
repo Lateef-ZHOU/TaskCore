@@ -1,3 +1,4 @@
+#include "ObjectPolicy.h"
 #include <vector>
 #include <array>
 #include <string>
@@ -158,7 +159,8 @@ private:
 
     void PreDestruction() noexcept final
     {
-        static_assert(FinalDevice<TestDevice, decltype(&TestDevice::PreDestruction)>);
+        static_assert(FinalLifecycleLayer<TestDevice, decltype(&TestDevice::PreDestruction),
+                                          HandleBase, DeviceBase>);
         DAQDevice::PreDestruction();
     }
 };
