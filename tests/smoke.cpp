@@ -23,10 +23,9 @@ template<class Base>
 class ContractCollector : public Base
 {
 public:
-    template<class Storage = ContractCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<ContractCollector> makeSelf() const
     {
-        return std::make_shared<Storage>();
+        return std::make_shared<ContractCollector>();
     }
     bool settled() const override { return false; }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }

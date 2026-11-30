@@ -190,10 +190,9 @@ public:
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
     explicit SavedFrame(const AcqSaver::Context &p) : DAQCollector(p.runtime), accumSec(p.accumSec) {}
     const int accumSec;
-    template<class Storage = SavedFrame>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<SavedFrame> makeSelf() const
     {
-        return std::make_shared<Storage>(AcqSaver::Context{accumSec, runtime});
+        return std::make_shared<SavedFrame>(AcqSaver::Context{accumSec, runtime});
     }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }
@@ -226,10 +225,9 @@ public:
     [[nodiscard]] bool settled() const override { return frame_.has_value(); }
     explicit SingleBinFrame(const AcqSaver::Context &p) : DAQCollector(p.runtime), accumSec(p.accumSec) {}
     const int accumSec;
-    template<class Storage = SingleBinFrame>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<SingleBinFrame> makeSelf() const
     {
-        return std::make_shared<Storage>(AcqSaver::Context{accumSec, runtime});
+        return std::make_shared<SingleBinFrame>(AcqSaver::Context{accumSec, runtime});
     }
     std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }
     int timeoutMs() const override { return 0; }

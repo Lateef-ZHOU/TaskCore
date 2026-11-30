@@ -10,8 +10,7 @@
 class OthCollector final : public Collector<std::monostate>
 {
 public:
-    template<class Storage = OthCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const { return std::make_shared<Storage>(); }
+    [[nodiscard]] std::shared_ptr<OthCollector> makeSelf() const { return std::make_shared<OthCollector>(); }
 
     [[nodiscard]] bool settled() const override { return true; }
     [[nodiscard]] std::vector<std::vector<unsigned char>> buildStart() const override { return {}; }

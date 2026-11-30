@@ -91,10 +91,9 @@ public:
     TestCollector(const DAQParamsKey &, int seconds, Runtime timing = {})
         : DAQCollector(std::move(timing)), accumSec(seconds) {}
     const int accumSec;
-    template<class Storage = TestCollector>
-    [[nodiscard]] std::shared_ptr<Storage> makeSelf() const
+    [[nodiscard]] std::shared_ptr<TestCollector> makeSelf() const
     {
-        return std::make_shared<Storage>(static_cast<const DAQParamsKey &>(*this), accumSec, runtime);
+        return std::make_shared<TestCollector>(static_cast<const DAQParamsKey &>(*this), accumSec, runtime);
     }
 
     std::vector<std::vector<unsigned char>> buildStart() const override { return {{'s', 't', 'a', 'r', 't'}}; }
