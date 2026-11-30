@@ -6,7 +6,7 @@
 
 三个族共用 `FamilyDevice<H, C, F>`，由它直接继承 `Device<H, C>` 和族接口 F，借出设备自身的 `DeviceBase&`。DAQDevice 和 GMBDevice 各自实现验型、下单和撤单。主动关闭时先摘运行槽，有单就把该 Collector 的停机命令交给 Handle 发送，向原单回报空结果，然后归还设备锁。
 
-DAQDevice 在自己的预析构覆写中用 `HandleLifecycleLayer` 检查钩子，先取消单卡测试，再接续直接父层。GMBDevice 和 OthDevice 沿用 Device 的实现。各族具体官邸在自己的覆写处直接使用 `FinalLifecycleLayer`，同时指定 `HandleBase` 和 `DeviceBase`。
+DAQDevice 在自己的预析构覆写中用 ObjectPolicy 的 `LifecycleLayer<T, Member, HandleBase>` 检查钩子，先取消单卡测试，再接续直接父层。GMBDevice 和 OthDevice 沿用 Device 的实现。各族具体官邸在自己的覆写处直接使用 `FinalLifecycleLayer`，同时指定 `HandleBase` 和 `DeviceBase`。
 
 云台面板的 `issueGoTo` 接收本型号 `paramsFor` 校验得到的 Collector，用 `buildStart()` 生成定位命令；`issueStop` 使用具体型号的静态 `buildStop()`。二者都把命令表和空令牌交给 `Device::send`，返回实际发送结果。手动定位只发本次指令，不创建运行单或看门狗；手动停止不撤单。协程仍通过 `begin` 下单、等待到位；任务撤单与活动运行单关闭时使用同一型号的停机命令。
 
