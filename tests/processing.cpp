@@ -164,8 +164,7 @@ private:
     }
 };
 static_assert(RestrictedStationaryObject<DAQDevice<TestHandle, TestCollector>> && StationaryObject<TestDevice>);
-static_assert(std::derived_from<TestDevice, CollectingFamilyDevice<TestHandle, TestCollector, DAQFamily>>);
-static_assert(std::derived_from<TestDevice, FamilyDevice<Device<TestHandle, TestCollector>, DAQFamily>>);
+static_assert(std::derived_from<TestDevice, FamilyDevice<TestHandle, TestCollector, DAQFamily>>);
 template<class P> concept HasAccumulation = requires(P &p) { p.accumSec; };
 template<class P> concept ChangesAccumulation = requires(P &p) { p.accumSec = 2; };
 static_assert(!HasAccumulation<DAQCollector> && HasAccumulation<TestCollector>);

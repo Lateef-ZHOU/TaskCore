@@ -131,11 +131,11 @@ protected:
     ~GMBFamily() override = default;
 };
 
-// 模板层经 CollectingFamilyDevice 接入运行槽和族接口，负责标定、定位请求与收包接入；Collector 由 Device 按参数构造。
+// 模板层实现云台接单、撤单与收包，并经 FamilyDevice 接入 Device 的运行槽。
 // 型号负责解析协议、检查行程和组装命令。
 // 本层没有需要单独清理的线程源，不声明预析构；末端析构首句调用 Device 的预析构链。
 template <HandleLike HandleT, GMBCollectorLike CollectorT>
-class GMBDevice : public CollectingFamilyDevice<HandleT, CollectorT, GMBFamily>
+class GMBDevice : public FamilyDevice<HandleT, CollectorT, GMBFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
@@ -149,7 +149,7 @@ protected:
     }
 
     GMBDevice(const std::string &name, const std::string &subtitle, QObject *parent)
-        : CollectingFamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
+        : FamilyDevice<HandleT, CollectorT, GMBFamily>(name, subtitle, parent) {}
 
     // 官邸已按本型号校验定位参数。两种手动命令共用 Device::send 的连接和验锁检查。
     bool issueGoTo(const std::shared_ptr<const GMBCollector> &collector) const
@@ -158,6 +158,15 @@ protected:
     }
 
     bool issueStop() const { return this->send(CollectorT::buildStop(), {}); }
+
+public:
+    [[nodiscard]] bool begin(std::shared_ptr<const GMBCollector> prototype, DoneFn<GMBCollector> done,
+                             const std::shared_ptr<const DeviceLock> &lock) final
+    {
+        return DeviceT::start(std::dynamic_pointer_cast<const CollectorT>(std::move(prototype)), std::move(done), lock);
+    }
+
+    void stop(const std::shared_ptr<const DeviceLock> &lock) final { DeviceT::stop(lock); }
 
 private:
 

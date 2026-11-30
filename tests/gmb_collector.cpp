@@ -52,7 +52,7 @@ static_assert(GMBCollectorLike<TestCollector>);
 using ProbeHandle = Handle<int, int>;
 static_assert(RestrictedStationaryObject<GMBDevice<ProbeHandle, TestCollector>>);
 static_assert(std::derived_from<GMBDevice<ProbeHandle, TestCollector>,
-                                CollectingFamilyDevice<ProbeHandle, TestCollector, GMBFamily>>);
+                                FamilyDevice<ProbeHandle, TestCollector, GMBFamily>>);
 static_assert(!HasPublicClock<TestCollector> && !HasTargetGetter<TestCollector> && !CanFeedConst<TestCollector>);
 static_assert(!std::is_copy_constructible_v<TestCollector> && !std::is_move_constructible_v<TestCollector>
               && !std::is_copy_assignable_v<TestCollector> && !std::is_move_assignable_v<TestCollector>);

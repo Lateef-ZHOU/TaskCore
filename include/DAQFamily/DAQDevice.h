@@ -42,9 +42,9 @@ protected:
 // 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
 // 具体官邸消费完成帧，向各自的图页发布结果。
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
-class DAQDevice : public CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>
+class DAQDevice : public FamilyDevice<HandleT, CollectorT, DAQFamily>
 {
-    using Base = CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>;
+    using Base = FamilyDevice<HandleT, CollectorT, DAQFamily>;
 protected:
     ~DAQDevice() override = default;
     using Base::start; // 对外经 begin 核对签发型号后才装入运行槽。
@@ -66,6 +66,14 @@ protected:
     }
 
 public:
+    [[nodiscard]] bool begin(std::shared_ptr<const DAQCollector> prototype, DoneFn<DAQCollector> done,
+                             const std::shared_ptr<const DeviceLock> &lock) final
+    {
+        return Base::start(std::dynamic_pointer_cast<const CollectorT>(std::move(prototype)), std::move(done), lock);
+    }
+
+    void stop(const std::shared_ptr<const DeviceLock> &lock) final { Device<HandleT, CollectorT>::stop(lock); }
+
     // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。

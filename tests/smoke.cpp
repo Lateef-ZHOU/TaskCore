@@ -37,20 +37,24 @@ using MatchingCollector = ContractCollector<ContractCollectorBase>;
 using ForeignCollector = ContractCollector<OtherCollectorBase>;
 using ContractFamily = FamilyBase<ContractCollectorBase>;
 template<class C, class F>
-concept CanNameCollectingDevice = requires { typename CollectingFamilyDevice<Handle<int, int>, C, F>; };
+concept CanNameFamilyDevice = requires { typename FamilyDevice<Handle<int, int>, C, F>; };
 static_assert(CollectorLike<MatchingCollector> && CollectorLike<ForeignCollector>);
-static_assert(CanNameCollectingDevice<MatchingCollector, ContractFamily>);
+static_assert(CanNameFamilyDevice<MatchingCollector, ContractFamily>);
+using BoundDevice = FamilyDevice<Handle<int, int>, MatchingCollector, ContractFamily>;
+static_assert(std::derived_from<BoundDevice, Device<Handle<int, int>, MatchingCollector>>
+              && std::derived_from<BoundDevice, ContractFamily>);
+static_assert(RestrictedStationaryObject<BoundDevice>);
 // 相同 Params 不能替代族归属；相同族归属也不能替代精确请求类型。
-static_assert(!CanNameCollectingDevice<ForeignCollector, ContractFamily>);
-static_assert(!CanNameCollectingDevice<MatchingCollector, FamilyBase<OtherCollectorBase>>);
-static_assert(!CanNameCollectingDevice<ContractCollectorBase, ContractFamily>);
-static_assert(!CanNameCollectingDevice<int, ContractFamily>);
-static_assert(!CanNameCollectingDevice<MatchingCollector, int>);
+static_assert(!CanNameFamilyDevice<ForeignCollector, ContractFamily>);
+static_assert(!CanNameFamilyDevice<MatchingCollector, FamilyBase<OtherCollectorBase>>);
+static_assert(!CanNameFamilyDevice<ContractCollectorBase, ContractFamily>);
+static_assert(!CanNameFamilyDevice<int, ContractFamily>);
+static_assert(!CanNameFamilyDevice<MatchingCollector, int>);
 
 static_assert(CollectorLike<OthCollector> && std::is_final_v<OthCollector>);
 using ManualHandle = Handle<int, int>;
 using ManualDevice = OthDevice<ManualHandle>;
-static_assert(std::derived_from<ManualDevice, FamilyDevice<Device<ManualHandle, OthCollector>, OthFamily>>);
+static_assert(std::derived_from<ManualDevice, FamilyDevice<ManualHandle, OthCollector, OthFamily>>);
 template<class T>
 concept CanStartOth = requires(T &device, std::shared_ptr<const OthCollector> prototype) {
     device.start(prototype, {}, {});

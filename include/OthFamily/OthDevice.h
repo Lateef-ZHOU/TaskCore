@@ -19,13 +19,13 @@ protected:
 
 // 型号的手动收发经过公共 Device；任务从 OthFamily 的接口进入并被拒收。
 template <HandleLike HandleT>
-class OthDevice : public FamilyDevice<Device<HandleT, OthCollector>, OthFamily>
+class OthDevice : public FamilyDevice<HandleT, OthCollector, OthFamily>
 {
-    using DeviceT = Device<HandleT, OthCollector>;
-    using DeviceT::start;
+    using Base = FamilyDevice<HandleT, OthCollector, OthFamily>;
+    using Base::start;
 
 protected:
-    using FamilyDevice<DeviceT, OthFamily>::FamilyDevice;
+    using Base::Base;
     ~OthDevice() override = default;
 
 public:
