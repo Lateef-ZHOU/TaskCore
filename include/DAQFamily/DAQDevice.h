@@ -44,10 +44,10 @@ protected:
 template <HandleLike HandleT, DAQCollectorLike CollectorT>
 class DAQDevice : public CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>
 {
-    using DeviceT = Device<HandleT, CollectorT>;
+    using Base = CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>;
 protected:
     ~DAQDevice() override = default;
-    using DeviceT::start; // 对外经 begin 核对签发型号后才装入运行槽。
+    using Base::start; // 对外经 begin 核对签发型号后才装入运行槽。
 
     [[nodiscard]] std::shared_ptr<DAQCollector> parametersForModel(const int accumSec) const
     {
@@ -55,7 +55,7 @@ protected:
     }
 
     DAQDevice(const std::string &name, const std::string &subtitle, QObject *parent)
-        : CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>(name, subtitle, parent)
+        : Base(name, subtitle, parent)
     {
         static_assert(DeviceLifecycleLayer<DAQDevice, decltype(&DAQDevice::PreDestruction)>);
     }
@@ -64,7 +64,7 @@ protected:
     void PreDestruction() noexcept override
     {
         cancelTest();
-        DeviceT::PreDestruction();
+        Base::PreDestruction();
     }
 
 public:
