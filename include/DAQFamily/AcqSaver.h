@@ -24,6 +24,7 @@
 #include "DAQFamily/JsonDocument.h"
 #include "DAQFamily/DAQCollector.h"
 #include "DataArrays.h"
+#include "Grid2D.h"
 #include "DAQFamily/DAQFrames.h"
 #include "RunBase.h" // RxTime
 

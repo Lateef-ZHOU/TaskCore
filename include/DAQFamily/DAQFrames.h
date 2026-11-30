@@ -11,6 +11,7 @@
 #include "GaussFit.h"
 #include "Matrix.h"
 #include "DataArrays.h"
+#include "Grid2D.h"
 #include "GMBFamily/GimbalModel.h"
 
 // DAQ 反演、绘图和保存共用同一风廓线帧，距离映射在编译期确定。
