@@ -49,6 +49,7 @@ template<class P> concept HasTarget = requires(const P &p) { p.parameters.target
 static_assert(!HasTarget<GMBCollector> && HasTarget<TestCollector>);
 static_assert(GMBCollectorLike<TestCollector>);
 using ProbeHandle = Handle<int, int>;
+static_assert(RestrictedStationaryObject<GMBDevice<ProbeHandle, TestCollector>>);
 static_assert(std::derived_from<GMBDevice<ProbeHandle, TestCollector>,
                                 CollectingFamilyDevice<ProbeHandle, TestCollector, GMBFamily>>);
 static_assert(!HasPublicClock<TestCollector> && !HasTargetGetter<TestCollector> && !CanFeedConst<TestCollector>);

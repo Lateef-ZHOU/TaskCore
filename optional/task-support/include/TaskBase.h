@@ -305,3 +305,5 @@ private:
     bool starting_ = false; // 试锁及同步启动期间，允许同步通知回读 running()。
     std::unique_ptr<DeviceCoro> coro_; // 最先析构，覆盖基类自身状态的寿命。
 };
+
+static_assert(StationaryObject<TaskBase> && std::has_virtual_destructor_v<TaskBase>);

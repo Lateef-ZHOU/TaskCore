@@ -162,6 +162,7 @@ private:
         DAQDevice::PreDestruction();
     }
 };
+static_assert(RestrictedStationaryObject<DAQDevice<TestHandle, TestCollector>> && StationaryObject<TestDevice>);
 static_assert(std::derived_from<TestDevice, CollectingFamilyDevice<TestHandle, TestCollector, DAQFamily>>);
 static_assert(std::derived_from<TestDevice, FamilyDevice<Device<TestHandle, TestCollector>, DAQFamily>>);
 template<class P> concept HasAccumulation = requires(P &p) { p.accumSec; };

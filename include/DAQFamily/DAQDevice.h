@@ -1,4 +1,5 @@
 #pragma once
+#include "ObjectPolicy.h"
 #include <string>
 #include <format>
 #include <chrono>
@@ -33,6 +34,9 @@ public:
     // 校验本型号的采集预参，实参由协程在下单前填写：累积时间超出本型号范围时返回空并记录原因；不造原型、不发令。
     // 这是签发采集原型 的唯一入口：型号以 *this 出示通行证。任务与单卡测试在发令前调用，为空即拒绝启动。
     [[nodiscard]] virtual std::shared_ptr<DAQCollector> paramsFor(int accumSec) const = 0;
+
+protected:
+    ~DAQFamily() override = default;
 };
 
 // 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
@@ -42,6 +46,7 @@ class DAQDevice : public CollectingFamilyDevice<HandleT, CollectorT, DAQFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
+    ~DAQDevice() override = default;
     using DeviceT::start; // 对外经 begin 核对签发型号后才装入运行槽。
 
     [[nodiscard]] std::shared_ptr<DAQCollector> parametersForModel(const int accumSec) const
@@ -63,9 +68,6 @@ protected:
     }
 
 public:
-    ~DAQDevice() override = default;
-
-
     // ── 采集测试（设备页的两个按钮）：只占本卡的锁，循环采集直到停止 ─────────────────────
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。
@@ -143,3 +145,5 @@ private:
 
     std::unique_ptr<DeviceCoro> testCoro_;
 };
+
+static_assert(RestrictedStationaryObject<DAQFamily>);

@@ -8,6 +8,8 @@
 
 云台的 `issueStop()` 是设备页的显式停机入口。验锁后，若摘到了活动定位单，就用该单的 `buildStop()` 停机并撤单一次；若没有运行单，在线时直接发送型号的 `stopCommands()`。视强点动松手、铭辰扇扫和循环的“立即停止”都走这个入口。仅关闭连接不会代替对直发运动的手动停机。
 
+设备和族的引用只提供操作与观察，GMB、DAQ、Oth 族接口及其中间设备模板的析构为 protected。任务对象支持 `std::unique_ptr<TaskBase>` 持有与销毁，其公开虚析构由编译期断言和经基类指针销毁的生命周期测试覆盖。
+
 ## Oth 手动设备族
 
 镭晟激光器和 TCM232 温控器的串口、UDP 后端均继承 `OthDevice<HandleT>`。OthDevice 通过 `FamilyDevice<Device<HandleT, OthCollector>, OthFamily>` 接入公共 Device 的收包、验锁和关闭链。它们可通过 `OthFamily::deviceView()` 访问本机身份和设备锁。型号继续处理各自的手动命令和回报；关闭连接时先释放设备锁，激光器随后尝试关光。

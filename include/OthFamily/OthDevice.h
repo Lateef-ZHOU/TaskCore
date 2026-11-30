@@ -12,6 +12,9 @@ public:
     [[nodiscard]] bool begin(std::shared_ptr<const OthCollector>, DoneFn<OthCollector>,
                              const std::shared_ptr<const DeviceLock> &) final { return false; }
     void stop(const std::shared_ptr<const DeviceLock> &) final {}
+
+protected:
+    ~OthFamily() override = default;
 };
 
 // 型号的手动收发经过公共 Device；任务从 OthFamily 的接口进入并被拒收。
@@ -23,10 +26,11 @@ class OthDevice : public FamilyDevice<Device<HandleT, OthCollector>, OthFamily>
 
 protected:
     using FamilyDevice<DeviceT, OthFamily>::FamilyDevice;
+    ~OthDevice() override = default;
 
 public:
     using OthFamily::stop;
 };
 
-static_assert(FamilyLike<OthFamily> && StationaryObject<OthFamily>);
-static_assert(StationaryObject<OthDevice<Handle<int, int>>>);
+static_assert(FamilyLike<OthFamily> && RestrictedStationaryObject<OthFamily>);
+static_assert(RestrictedStationaryObject<OthDevice<Handle<int, int>>>);

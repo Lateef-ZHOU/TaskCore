@@ -1,4 +1,5 @@
 #pragma once
+#include "ObjectPolicy.h"
 #include <string>
 #include <chrono>
 #include <memory>
@@ -125,6 +126,9 @@ public:
 private:
     // 唯一安装标定；主线程读写，族基通过 mounting() 使用。
     WorldModel mounting_;
+
+protected:
+    ~GMBFamily() override = default;
 };
 
 // 模板层经 CollectingFamilyDevice 接入运行槽和族接口，负责标定、定位请求与收包接入；Collector 由 Device 按参数构造。
@@ -135,6 +139,7 @@ class GMBDevice : public CollectingFamilyDevice<HandleT, CollectorT, GMBFamily>
 {
     using DeviceT = Device<HandleT, CollectorT>;
 protected:
+    ~GMBDevice() override = default;
     using DeviceT::start; // 对外经 begin 核对签发型号后才装入运行槽。
 
     [[nodiscard]] std::shared_ptr<GMBCollector> parametersForModel(const PanTiltModel &target,
@@ -190,3 +195,5 @@ private:
     // **非 const**：型号要攒另一根轴（sqaf 的 Pelco 应答经、纬分帧），MCZT 还要记报警状态。
     [[nodiscard]] virtual std::optional<PanTiltModel> decodeStream(std::span<const unsigned char>) = 0;
 };
+
+static_assert(RestrictedStationaryObject<GMBFamily>);
