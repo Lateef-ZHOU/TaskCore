@@ -43,8 +43,8 @@ static_assert(StationaryObject<TestSpectrum> && StationaryObject<Array1D<TestRan
 // 映射的静态成员。
 static_assert(TestFrequency::count == 17);
 static_assert(TestWind::count == TestFrequency::count);
-static_assert(TestWind::interpolate(0.5) == 0.5);
-static_assert(TestWind::interpolate(-1.0) == 0.0 && TestWind::interpolate(99.0) == 17.0);
+static_assert(TestWind{}.interpolate(0.5) == 0.5);
+static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0) == 17.0);
 static_assert(TestRange::count == 2);
 
 // 非均匀轴允许递减：映射本身只要求严格单调。
@@ -64,8 +64,8 @@ constexpr std::array<double, 3> windTable() { return {5.0, 1.0, 3.0}; }
 using WindTable = TableMapping<windTable>;
 static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
 static_assert(!MonotonicMappingLike<WindTable>);
-static_assert(WindTable::count == 2 && WindTable::at(0) == 5.0 && WindTable::at(2) == 3.0);
-static_assert(WindTable::interpolate(0.5) == 3.0);
+static_assert(WindTable::count == 2 && WindTable{}.at(0) == 5.0 && WindTable{}.at(2) == 3.0);
+static_assert(WindTable{}.interpolate(0.5) == 3.0);
 
 // 不同的标定即不同类型。
 using ShiftedFrequency = LinearMapping<10.0, 1.0, 17>;
@@ -89,7 +89,7 @@ int main()
     if (wind[0] != 0 || wind[1] != 0) return 1;
     wind[0] = -3.5; wind[1] = 8.0;
     if (wind[0] != -3.5 || wind[1] != 8.0) return 2;
-    if (!std::isnan(TestWind::interpolate(std::numeric_limits<double>::quiet_NaN()))) return 3;
+    if (!std::isnan(TestWind{}.interpolate(std::numeric_limits<double>::quiet_NaN()))) return 3;
     auto values = std::make_shared<TestSpectrum>();
     (*values)[0] = 12.0;
     const std::shared_ptr<const TestSpectrum> source = values;

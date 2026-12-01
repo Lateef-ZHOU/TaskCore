@@ -161,32 +161,20 @@ constexpr double savedBSecondGate = 15.123456789012345;
 constexpr std::array<double, 3> savedBEdges() { return {0.0, savedBSecondGate, 75.0}; }
 using SavedBRange = NonLinearMapping<savedBEdges>;
 // B 路要造缺测风速：频率轴照常，只把「下标 → 风速」映射换成恒 NaN。
-struct MissingWind : Mapping<MissingWind>
+struct MissingWind : SavedAWind
 {
-    static constexpr bool uniform = SavedAWind::uniform;
-    static constexpr int count = SavedAWind::count;
-    static constexpr double start = SavedAWind::start;
-    static constexpr double step = SavedAWind::step;
-    static constexpr double stop = SavedAWind::stop;
-
-    [[nodiscard]] static double at(std::size_t) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
+    [[nodiscard]] double at(std::size_t) const noexcept override
+    { return std::numeric_limits<double>::quiet_NaN(); }
 };
 using SavedBSpectrum = PowerSpectrum<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = AcqSaver::WindChannel<SavedBRange, SavedAFrequency, MissingWind>;
-struct ProfileRange : Mapping<ProfileRange>
+struct ProfileRange : LinearMapping<10.0, 10.0, 4>
 {
-    using Axis = LinearMapping<10.0, 10.0, 4>;
-    static constexpr bool uniform = Axis::uniform;
-    static constexpr int count = Axis::count;
-    static constexpr double start = Axis::start;
-    static constexpr double step = Axis::step;
-    static constexpr double stop = Axis::stop;
-
     inline static thread_local int reads = 0;
-    [[nodiscard]] static double at(std::size_t gate) noexcept
+    [[nodiscard]] double at(std::size_t gate) const noexcept override
     {
         ++reads;
-        return Axis::at(gate);
+        return LinearMapping::at(gate);
     }
 };
 class SavedFrame final : public DAQCollector

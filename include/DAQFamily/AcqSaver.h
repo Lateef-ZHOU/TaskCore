@@ -315,8 +315,9 @@ private:
         if constexpr (Axis::uniform) {
             return std::array{field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
         } else {
+            static constexpr Axis axis{};
             const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
-            auto points = indices | std::views::transform([](std::size_t i) { return Axis::at(i); });
+            auto points = indices | std::views::transform([](std::size_t i) { return axis.at(i); });
             return std::array{field(pointsKey, numberArray<Coordinate>(std::move(points)))};
         }
     }

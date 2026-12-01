@@ -46,13 +46,14 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
     if constexpr (Frequency::count < 2) return {};
     auto ws = std::make_shared<Array1D<Range>>();
     auto cnr = std::make_shared<Array1D<Range>>();
+    static constexpr Wind windAxis{};
 #pragma omp parallel for
     for (int row = 0; row < Range::count; ++row)
     {
         const GaussFit::Params p = GaussFit(spectrum.row(row)).params;
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * Frequency::count;
-        (*ws)[row] = Wind::interpolate(p.x0);
+        (*ws)[row] = windAxis.interpolate(p.x0);
         (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
     return {std::move(ws), std::move(cnr)};
