@@ -10,6 +10,7 @@
 
 #include "GaussianFit.h"
 #include "Matrix.h"
+#include "Array1D.h"
 #include "DataArrays.h"
 #include "Grid2D.h"
 #include "GMBFamily/GimbalModel.h"
