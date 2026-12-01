@@ -57,7 +57,9 @@ static_assert(TestRange::indexAt(37.5) == 0.5 && TestRange::indexAt(-100.0) == 0
 static_assert(DescendingRange::indexAt(30.0) == 0.75);
 static_assert(DescendingRange::indexAt(100.0) == 0.0 && DescendingRange::indexAt(-10.0) == 2.0);
 using TinyStepRange = LinearMapping<10.0, 1e-20, 3>;
-static_assert(TinyStepRange::indexAt(100.0) == 0.0);
+static_assert(TinyStepRange::indexAt(100.0) == 3.0);
+using ZeroStepRange = LinearMapping<10.0, 0.0, 3>;
+static_assert(ZeroStepRange::indexAt(100.0) == 0.0);
 
 // 非单调表映射（风速等值映射）：不做单调校验，逐点取值。
 constexpr std::array<double, 3> windTable() { return {5.0, 1.0, 3.0}; }
