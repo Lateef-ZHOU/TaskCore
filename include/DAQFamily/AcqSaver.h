@@ -96,7 +96,7 @@ public:
             using namespace AcqJson;
             assert(profile);
             auto height = [this] {
-                if constexpr (Range::uniform) {
+                if constexpr (LinearMappingLike<Range>) {
                     return std::array{field("startHeight", Number{profile->start()}), field("heightStep", Number{profile->step()})};
                 } else {
                     const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
@@ -312,7 +312,7 @@ private:
     static auto axisFields(
         const char *startKey, const char *stepKey, const char *pointsKey)
     {
-        if constexpr (Axis::uniform) {
+        if constexpr (LinearMappingLike<Axis>) {
             return std::array{field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
         } else {
             static constexpr Axis axis{};
