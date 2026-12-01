@@ -1,5 +1,5 @@
 #include "DAQFamily/DAQFrames.h"
-#include "DAQFamily/DAQFrames.h"
+#include "GridSmoothing.h"
 
 #include <array>
 #include <cmath>
@@ -10,7 +10,7 @@
 using TestRange = LinearMapping<30.0, 15.0, 2>;
 using TestFrequency = LinearMapping<10.0, 2.0, 17>;
 using TestWind = LinearMapping<0.0, 1.0, 17>;
-using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
+using TestSpectrum = PowerSpectrum<TestRange, TestFrequency, TestWind>;
 
 // 帧类型的基本布局和行为。
 static_assert(sizeof(TestSpectrum) == sizeof(std::array<double, 34>));
@@ -69,12 +69,17 @@ static_assert(WindTable::interpolate(0.5) == 3.0);
 
 // 不同的标定即不同类型。
 using ShiftedFrequency = LinearMapping<10.0, 1.0, 17>;
-static_assert(!std::same_as<TestSpectrum, Grid2D<TestRange, ShiftedFrequency>>);
+static_assert(!std::same_as<TestSpectrum, PowerSpectrum<TestRange, ShiftedFrequency, TestWind>>);
 
 // 径向风计算入口。
 template<class T>
 concept CanCalculate = requires(const T &value) { RadialWindCalculation::Calc(value); };
 static_assert(CanCalculate<TestSpectrum>);
+static_assert(std::derived_from<TestSpectrum, Grid2D<TestRange, TestFrequency>>);
+template<class Wind>
+concept CanBindWind = requires { typename PowerSpectrum<TestRange, TestFrequency, Wind>; };
+static_assert(CanBindWind<TestWind>);
+static_assert(!CanBindWind<void> && !CanBindWind<WindTable>);
 static_assert(!CanCalculate<Grid2D<TestRange, TestFrequency>>);
 
 // 径向风帧的基本读写。
@@ -85,5 +90,11 @@ int main()
     wind[0] = -3.5; wind[1] = 8.0;
     if (wind[0] != -3.5 || wind[1] != 8.0) return 2;
     if (!std::isnan(TestWind::interpolate(std::numeric_limits<double>::quiet_NaN()))) return 3;
+    auto values = std::make_shared<TestSpectrum>();
+    (*values)[0] = 12.0;
+    const std::shared_ptr<const TestSpectrum> source = values;
+    const auto smoothed = smoothGrid(source, {0.0, 1.0, 0.0}, {0.0, 1.0, 0.0});
+    static_assert(std::same_as<decltype(smoothed), const std::shared_ptr<const TestSpectrum>>);
+    if (!smoothed || (*smoothed)[0] != 12.0) return 4;
     return 0;
 }

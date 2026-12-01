@@ -81,7 +81,7 @@ using SpectrumFrequency = LinearMapping<10.0, 2.0, 9>;
 template<double ZeroWind>
 using SpectrumWind = LinearMapping<(10.0 - ZeroWind) * 0.775, 2.0 * 0.775, 9>;
 template<double ZeroWind>
-using SpectrumSpec = Grid2D<ProfileRange<2, 30, 15>, SpectrumFrequency, SpectrumWind<ZeroWind>>;
+using SpectrumSpec = PowerSpectrum<ProfileRange<2, 30, 15>, SpectrumFrequency, SpectrumWind<ZeroWind>>;
 template<class Range> auto wind(std::initializer_list<double> values)
 {
     auto frame = std::make_shared<Array1D<Range>>();

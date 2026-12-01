@@ -147,10 +147,10 @@ std::string captureSaveError(const auto &submit)
 using SavedARange = LinearMapping<0.0, 15.0, 2>;
 using SavedAFrequency = LinearMapping<0.0, 1.0, 4>;
 using SavedAWind = LinearMapping<-1.1625, 0.775, 4>;
-using SavedASpectrum = Grid2D<SavedARange, SavedAFrequency, SavedAWind>;
+using SavedASpectrum = PowerSpectrum<SavedARange, SavedAFrequency, SavedAWind>;
 
 template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-[[nodiscard]] AcqSaver::WindChannel<Range, Frequency, Wind> makeSavedChannel(std::unique_ptr<Grid2D<Range, Frequency, Wind>> values, const char *name)
+[[nodiscard]] AcqSaver::WindChannel<Range, Frequency, Wind> makeSavedChannel(std::unique_ptr<PowerSpectrum<Range, Frequency, Wind>> values, const char *name)
 {
     auto radial = RadialWindCalculation::Calc(*values);
     return {name, std::move(values), std::move(radial.ws), std::move(radial.cnr)};
@@ -166,7 +166,7 @@ struct MissingWind : LinearMapping<-1.1625, 0.775, 4>
     [[nodiscard]] static double at(std::size_t) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
     [[nodiscard]] static double interpolate(double) noexcept { return std::numeric_limits<double>::quiet_NaN(); }
 };
-using SavedBSpectrum = Grid2D<SavedBRange, SavedAFrequency, MissingWind>;
+using SavedBSpectrum = PowerSpectrum<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = AcqSaver::WindChannel<SavedBRange, SavedAFrequency, MissingWind>;
 // 轴的有效性由映射类型自己校验；这里直接验证表检查本身。
 static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 75.0}));
@@ -215,7 +215,7 @@ static_assert(DAQCollectorLike<SavedFrame>);
 using SingleBinRange = LinearMapping<0.0, 15.0, 10>;
 using SingleBinFrequency = LinearMapping<0.0, 1.0, 1>;
 using SingleBinWind = LinearMapping<-1.1625, 0.775, 1>;
-using SingleBinSpectrum = Grid2D<SingleBinRange, SingleBinFrequency, SingleBinWind>;
+using SingleBinSpectrum = PowerSpectrum<SingleBinRange, SingleBinFrequency, SingleBinWind>;
 using SingleBinChannel = AcqSaver::WindChannel<SingleBinRange, SingleBinFrequency, SingleBinWind>;
 class SingleBinFrame final : public DAQCollector
 {

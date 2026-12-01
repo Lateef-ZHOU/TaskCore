@@ -24,7 +24,7 @@
 #include "DAQFamily/JsonDocument.h"
 #include "DAQFamily/DAQCollector.h"
 #include "Array1D.h"
-#include "Grid2D.h"
+#include "DAQFamily/PowerSpectrum.h"
 #include "DAQFamily/DAQFrames.h"
 #include "RunBase.h" // RxTime
 
@@ -52,7 +52,7 @@ public:
     {
         using RangeType = Range;
         std::string name;
-        std::shared_ptr<const Grid2D<Range, Frequency, Wind>> spectrum;
+        std::shared_ptr<const PowerSpectrum<Range, Frequency, Wind>> spectrum;
         std::shared_ptr<const Array1D<Range>> radialWind;
         std::shared_ptr<const Array1D<Range>> cnr;
 

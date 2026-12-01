@@ -73,7 +73,7 @@ private:
 using TestRange = LinearMapping<100.0, 30.0, 2>;
 using TestFrequency = LinearMapping<0.0, 1.0, 8>;
 using TestWind = LinearMapping<-3.5, 1.0, 8>;
-using TestSpectrum = Grid2D<TestRange, TestFrequency, TestWind>;
+using TestSpectrum = PowerSpectrum<TestRange, TestFrequency, TestWind>;
 using TestChannel = AcqSaver::WindChannel<TestRange, TestFrequency, TestWind>;
 
 [[nodiscard]] TestChannel makeTestChannel(std::unique_ptr<TestSpectrum> values)

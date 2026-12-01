@@ -12,7 +12,7 @@
 #include "Matrix.h"
 #include "Array1D.h"
 #include "DataArrays.h"
-#include "Grid2D.h"
+#include "DAQFamily/PowerSpectrum.h"
 #include "GMBFamily/GimbalModel.h"
 
 // DAQ 反演、绘图和保存共用同一风廓线帧，距离映射在编译期确定。
@@ -41,9 +41,8 @@ struct Result
 };
 
 template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-[[nodiscard]] Result<Range> Calc(const Grid2D<Range, Frequency, Wind> &spectrum)
+[[nodiscard]] Result<Range> Calc(const PowerSpectrum<Range, Frequency, Wind> &spectrum)
 {
-    static_assert(Wind::count == Frequency::count, "风速映射的点数须与频率轴一致");
     if constexpr (Frequency::count < 2) return {};
     auto ws = std::make_shared<Array1D<Range>>();
     auto cnr = std::make_shared<Array1D<Range>>();
