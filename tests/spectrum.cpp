@@ -50,9 +50,10 @@ static_assert(TestRange::count == 2);
 // 非均匀轴允许递减：映射本身只要求严格单调。
 constexpr std::array<double, 3> descendingEdges() { return {75.0, 15.0, 0.0}; }
 using DescendingRange = NonLinearMapping<descendingEdges>;
-static_assert(DescendingRange::count == 2 && DescendingRange::stop == 0.0
+static_assert(DescendingRange::count == 2 && DescendingRange{}.at(DescendingRange::count) == 0.0
     && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
-static_assert(TestRange::indexAt(37.5) == 0.5 && TestRange::indexAt(-100.0) == 0.0
+static_assert(TestRange{}.at(TestRange::count) == 60.0
+    && TestRange::indexAt(37.5) == 0.5 && TestRange::indexAt(-100.0) == 0.0
     && TestRange::indexAt(1000.0) == 2.0);
 static_assert(DescendingRange::indexAt(30.0) == 0.75);
 static_assert(DescendingRange::indexAt(100.0) == 0.0 && DescendingRange::indexAt(-10.0) == 2.0);
