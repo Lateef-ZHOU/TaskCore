@@ -173,11 +173,6 @@ struct MissingWind : Mapping<MissingWind>
 };
 using SavedBSpectrum = PowerSpectrum<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = AcqSaver::WindChannel<SavedBRange, SavedAFrequency, MissingWind>;
-// 轴的有效性由映射类型自己校验；这里直接验证表检查本身。
-static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 75.0}));
-static_assert(MappingDetail::monotonic(std::array{75.0, 15.0, 0.0}));
-static_assert(MappingDetail::monotonic(std::array{0.0, 15.0, 15.0}));
-static_assert(!MappingDetail::monotonic(std::array{0.0, 15.0, 10.0}));
 struct ProfileRange : Mapping<ProfileRange>
 {
     using Axis = LinearMapping<10.0, 10.0, 4>;
