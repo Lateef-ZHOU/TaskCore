@@ -4,7 +4,7 @@
 
 ## 功率谱
 
-`PowerSpectrum<Range, Frequency, Wind>` 继承 Algorithm 的双精度 `Grid2D<Range, Frequency>`。风速映射和频率轴在编译期校验长度，谱层沿用同一块网格存储。径向风和 CNR 计算、绘图及保存共用原谱的行列轴。
+`PowerSpectrum<Range, Frequency, Wind>` 继承 Algorithm 的双精度 `Grid2D<Range, Frequency>`。风速映射和频率轴在编译期校验长度，谱层沿用同一块网格存储。径向风和 CNR 计算、绘图及保存共用原谱的行列轴。需要逐点指定风速时，可直接用 Algorithm 的 `TableMapping<Generator>` 按频点下标取值或插值。
 
 ## 设备族的共同继承链
 

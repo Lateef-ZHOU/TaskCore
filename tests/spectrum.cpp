@@ -74,7 +74,7 @@ struct WindTableGenerator final
     static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {5.0, 1.0, 3.0}; }
 };
-using WindTable = ArbitraryTableMapping<WindTableGenerator>;
+using WindTable = TableMapping<WindTableGenerator>;
 static_assert(ValueObject<DescendingEdges> && ValueObject<WindTableGenerator>);
 static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
 static_assert(!MonotonicMappingLike<WindTable>);
