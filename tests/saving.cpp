@@ -159,9 +159,9 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
 
 using SavedAChannel = AcqSaver::WindChannel<SavedARange, SavedAFrequency, SavedAWind>;
 constexpr double savedBSecondGate = 15.123456789012345;
-struct SavedBEdges final : TableGenerator<3>
+struct SavedBEdges final : TableGenerator<SavedBEdges, 3>
 {
-    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override
+    [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept
     { return {0.0, savedBSecondGate, 75.0}; }
 };
 using SavedBRange = NonLinearMapping<SavedBEdges>;
