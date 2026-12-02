@@ -1,5 +1,6 @@
 #include "DAQFamily/DAQFrames.h"
 #include "GridSmoothing.h"
+#include "ObjectPolicy.h"
 
 #include <array>
 #include <cmath>
@@ -48,8 +49,11 @@ static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0
 static_assert(TestRange::count == 2);
 
 // 非均匀轴允许递减：映射本身只要求严格单调。
-constexpr std::array<double, 3> descendingEdges() { return {75.0, 15.0, 0.0}; }
-using DescendingRange = NonLinearMapping<descendingEdges>;
+struct DescendingEdges final : TableGenerator<3>
+{
+    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override { return {75.0, 15.0, 0.0}; }
+};
+using DescendingRange = NonLinearMapping<DescendingEdges>;
 static_assert(DescendingRange::count == 2 && DescendingRange{}.at(DescendingRange::count) == 0.0
     && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
 static_assert(TestRange{}.at(TestRange::count) == 60.0
@@ -63,8 +67,12 @@ using ZeroStepRange = LinearMapping<10.0, 0.0, 3>;
 static_assert(ZeroStepRange::indexAt(100.0) == 0.0);
 
 // 非单调表映射（风速等值映射）：不做单调校验，逐点取值。
-constexpr std::array<double, 3> windTable() { return {5.0, 1.0, 3.0}; }
-using WindTable = TableMapping<windTable>;
+struct WindTableGenerator final : TableGenerator<3>
+{
+    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override { return {5.0, 1.0, 3.0}; }
+};
+using WindTable = TableMapping<WindTableGenerator>;
+static_assert(ValueObject<DescendingEdges> && ValueObject<WindTableGenerator>);
 static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
 static_assert(!MonotonicMappingLike<WindTable>);
 static_assert(WindTable::count == 2 && WindTable{}.at(0) == 5.0 && WindTable{}.at(2) == 3.0);

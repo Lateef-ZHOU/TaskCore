@@ -1,6 +1,7 @@
 #include "DAQFamily/AcqSaver.h"
 #include "DAQFamily/DAQFrames.h"
 #include "DAQFamily/JsonDocument.h"
+#include "ObjectPolicy.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -158,8 +159,13 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
 
 using SavedAChannel = AcqSaver::WindChannel<SavedARange, SavedAFrequency, SavedAWind>;
 constexpr double savedBSecondGate = 15.123456789012345;
-constexpr std::array<double, 3> savedBEdges() { return {0.0, savedBSecondGate, 75.0}; }
-using SavedBRange = NonLinearMapping<savedBEdges>;
+struct SavedBEdges final : TableGenerator<3>
+{
+    [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override
+    { return {0.0, savedBSecondGate, 75.0}; }
+};
+using SavedBRange = NonLinearMapping<SavedBEdges>;
+static_assert(ValueObject<SavedBEdges>);
 // B 路要造缺测风速：频率轴照常，只把「下标 → 风速」映射换成恒 NaN。
 struct MissingWind : SavedAWind
 {
