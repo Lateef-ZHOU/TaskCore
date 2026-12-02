@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -49,8 +50,9 @@ static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0
 static_assert(TestRange::count == 2);
 
 // 非均匀单调轴允许递减。
-struct DescendingEdges final : TableGenerator<DescendingEdges, 3>
+struct DescendingEdges final
 {
+    static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {75.0, 15.0, 0.0}; }
 };
 using DescendingRange = NonLinearMapping<DescendingEdges>;
@@ -67,8 +69,9 @@ using ZeroStepRange = LinearMapping<10.0, 0.0, 3>;
 static_assert(ZeroStepRange{}.indexAt(100.0) == 0.0);
 
 // 非单调表映射（风速等值映射）：不做单调校验，逐点取值。
-struct WindTableGenerator final : TableGenerator<WindTableGenerator, 3>
+struct WindTableGenerator final
 {
+    static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {5.0, 1.0, 3.0}; }
 };
 using WindTable = TableMapping<WindTableGenerator>;
