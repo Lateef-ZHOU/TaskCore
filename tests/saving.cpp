@@ -175,6 +175,18 @@ struct MissingWind : SavedAWind
 };
 using SavedBSpectrum = PowerSpectrum<SavedBRange, SavedAFrequency, MissingWind>;
 using SavedBChannel = AcqSaver::WindChannel<SavedBRange, SavedAFrequency, MissingWind>;
+
+struct IndependentAxis final : Mapping<3>
+{
+    [[nodiscard]] constexpr double at(std::size_t index) const noexcept override
+    {
+        const double i = static_cast<double>(index);
+        return 4.0 + 2.0 * i * i;
+    }
+};
+static_assert(ValueObject<IndependentAxis>);
+static_assert(MappingLike<IndependentAxis> && !LinearMappingLike<IndependentAxis>);
+
 struct ProfileRange : LinearMapping<10.0, 10.0, 4>
 {
     inline static thread_local int reads = 0;
@@ -374,6 +386,35 @@ int main(int argc, char **argv)
               && b.value("ranges").toArray() == QJsonArray{0, savedBSecondGate}
               && b.value("spectrum").toArray().size() == 2,
           "uniform and non-uniform range axes did not retain their own JSON layout");
+
+    // 独立轴只通过 at() 提供坐标，核对功率谱和风廓线的实际文件。
+    const AcqSaver::Context independentContext{1, {std::nullopt, saveRoot, "independent-axis", true}};
+    using IndependentSpectrum = PowerSpectrum<IndependentAxis, IndependentAxis, IndependentAxis>;
+    const AcqSaver::WindChannel<IndependentAxis, IndependentAxis, IndependentAxis> independentChannel{
+        "independent", std::make_shared<const IndependentSpectrum>(), {}, {}};
+    AcqSaver::saveWind(at, "Card", independentContext, independentChannel);
+    const auto independentWindChannels = readCompleted(root.filePath("independent-axis/" + frameFile))
+        .value("channels").toArray();
+    check(independentWindChannels.size() == 1, "independent wind channel was not saved");
+    const auto independentWind = independentWindChannels[0].toObject();
+    const QJsonArray independentCoordinates{4, 6, 12};
+    check(independentWind.value("ranges").toArray() == independentCoordinates
+          && independentWind.value("freqs").toArray() == independentCoordinates
+          && independentWind.value("winds").toArray() == independentCoordinates,
+          "independent wind axes did not use at() coordinates");
+    for (const auto *key : {"startRange", "rangeStep", "startFreq", "freqStep", "startWind", "windStep"})
+        check(!independentWind.contains(key), "independent wind axis wrote a linear field");
+
+    const AcqSaver::ProfileChannel<IndependentAxis> independentProfile{
+        "independent", std::make_shared<const WindProfileFrame<IndependentAxis>>(at, 0.5)};
+    AcqSaver::saveProfile(at, "Card", independentContext, independentProfile);
+    const auto independentProfiles = readCompleted(root.filePath("independent-axis/" + profileFile))
+        .value("channels").toArray();
+    check(independentProfiles.size() == 1, "independent profile channel was not saved");
+    const auto independentProfileJson = independentProfiles[0].toObject();
+    check(independentProfileJson.value("heights").toArray() == QJsonArray{2, 3, 6}
+          && !independentProfileJson.contains("startHeight") && !independentProfileJson.contains("heightStep"),
+          "independent profile did not save scaled at() coordinates");
 
     const AcqSaver::Context mixedContext{1, {std::nullopt, saveRoot, "mixed-profile", true}};
     auto mixedResult = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
