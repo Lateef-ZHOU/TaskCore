@@ -165,7 +165,7 @@ struct SavedBEdges final
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept
     { return {0.0, savedBSecondGate, 75.0}; }
 };
-using SavedBRange = NonLinearMapping<SavedBEdges>;
+using SavedBRange = MonotonicTableMapping<SavedBEdges>;
 static_assert(ValueObject<SavedBEdges>);
 // B 路要造缺测风速：频率轴照常，只把「下标 → 风速」映射换成恒 NaN。
 struct MissingWind : SavedAWind

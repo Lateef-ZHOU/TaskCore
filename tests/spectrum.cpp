@@ -55,7 +55,7 @@ struct DescendingEdges final
     static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {75.0, 15.0, 0.0}; }
 };
-using DescendingRange = NonLinearMapping<DescendingEdges>;
+using DescendingRange = MonotonicTableMapping<DescendingEdges>;
 static_assert(DescendingRange::count == 2 && DescendingRange{}.at(DescendingRange::count) == 0.0
     && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
 static_assert(TestRange{}.at(TestRange::count) == 60.0
@@ -74,7 +74,7 @@ struct WindTableGenerator final
     static constexpr std::size_t size = 3;
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {5.0, 1.0, 3.0}; }
 };
-using WindTable = TableMapping<WindTableGenerator>;
+using WindTable = ArbitraryTableMapping<WindTableGenerator>;
 static_assert(ValueObject<DescendingEdges> && ValueObject<WindTableGenerator>);
 static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
 static_assert(!MonotonicMappingLike<WindTable>);
