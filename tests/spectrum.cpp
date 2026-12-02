@@ -46,7 +46,7 @@ static_assert(StationaryObject<TestSpectrum> && StationaryObject<Array1D<TestRan
 static_assert(TestFrequency::count == 17);
 static_assert(TestWind::count == TestFrequency::count);
 static_assert(TestWind{}.interpolate(0.5) == 0.5);
-static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0) == 17.0);
+static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0) == 16.0);
 static_assert(TestRange::count == 2);
 
 // 非均匀单调轴允许递减。
@@ -56,15 +56,15 @@ struct DescendingEdges final
     [[nodiscard]] static consteval std::array<double, size> makeCoordinates() noexcept { return {75.0, 15.0, 0.0}; }
 };
 using DescendingRange = MonotonicTableMapping<DescendingEdges>;
-static_assert(DescendingRange::count == 2 && DescendingRange{}.at(DescendingRange::count) == 0.0
-    && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
-static_assert(TestRange{}.at(TestRange::count) == 60.0
+static_assert(DescendingRange::count == 3 && DescendingRange{}.at(DescendingRange::count - 1) == 0.0
+    && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 51>));
+static_assert(TestRange{}.at(TestRange::count - 1) == 45.0
     && TestRange{}.indexAt(37.5) == 0.5 && TestRange{}.indexAt(-100.0) == 0.0
-    && TestRange{}.indexAt(1000.0) == 2.0);
+    && TestRange{}.indexAt(1000.0) == 1.0);
 static_assert(DescendingRange{}.indexAt(30.0) == 0.75);
 static_assert(DescendingRange{}.indexAt(100.0) == 0.0 && DescendingRange{}.indexAt(-10.0) == 2.0);
 using TinyStepRange = LinearMapping<10.0, 1e-20, 3>;
-static_assert(TinyStepRange{}.indexAt(100.0) == 3.0);
+static_assert(TinyStepRange{}.indexAt(100.0) == 2.0);
 using ZeroStepRange = LinearMapping<10.0, 0.0, 3>;
 static_assert(ZeroStepRange{}.indexAt(100.0) == 0.0);
 
@@ -78,7 +78,7 @@ using WindTable = ArbitraryTableMapping<WindTableGenerator>;
 static_assert(ValueObject<DescendingEdges> && ValueObject<WindTableGenerator>);
 static_assert(MonotonicMappingLike<TestRange> && MonotonicMappingLike<DescendingRange>);
 static_assert(!MonotonicMappingLike<WindTable>);
-static_assert(WindTable::count == 2 && WindTable{}.at(0) == 5.0 && WindTable{}.at(2) == 3.0);
+static_assert(WindTable::count == 3 && WindTable{}.at(0) == 5.0 && WindTable{}.at(2) == 3.0);
 static_assert(WindTable{}.interpolate(0.5) == 3.0);
 
 // 不同的标定即不同类型。
