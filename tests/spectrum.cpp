@@ -48,7 +48,7 @@ static_assert(TestWind{}.interpolate(0.5) == 0.5);
 static_assert(TestWind{}.interpolate(-1.0) == 0.0 && TestWind{}.interpolate(99.0) == 17.0);
 static_assert(TestRange::count == 2);
 
-// 非均匀轴允许递减：映射本身只要求严格单调。
+// 非均匀单调轴允许递减。
 struct DescendingEdges final : TableGenerator<3>
 {
     [[nodiscard]] constexpr std::array<double, size> operator()() const noexcept override { return {75.0, 15.0, 0.0}; }
@@ -57,14 +57,14 @@ using DescendingRange = NonLinearMapping<DescendingEdges>;
 static_assert(DescendingRange::count == 2 && DescendingRange{}.at(DescendingRange::count) == 0.0
     && sizeof(Grid2D<DescendingRange, TestFrequency>) == sizeof(std::array<double, 34>));
 static_assert(TestRange{}.at(TestRange::count) == 60.0
-    && TestRange::indexAt(37.5) == 0.5 && TestRange::indexAt(-100.0) == 0.0
-    && TestRange::indexAt(1000.0) == 2.0);
-static_assert(DescendingRange::indexAt(30.0) == 0.75);
-static_assert(DescendingRange::indexAt(100.0) == 0.0 && DescendingRange::indexAt(-10.0) == 2.0);
+    && TestRange{}.indexAt(37.5) == 0.5 && TestRange{}.indexAt(-100.0) == 0.0
+    && TestRange{}.indexAt(1000.0) == 2.0);
+static_assert(DescendingRange{}.indexAt(30.0) == 0.75);
+static_assert(DescendingRange{}.indexAt(100.0) == 0.0 && DescendingRange{}.indexAt(-10.0) == 2.0);
 using TinyStepRange = LinearMapping<10.0, 1e-20, 3>;
-static_assert(TinyStepRange::indexAt(100.0) == 3.0);
+static_assert(TinyStepRange{}.indexAt(100.0) == 3.0);
 using ZeroStepRange = LinearMapping<10.0, 0.0, 3>;
-static_assert(ZeroStepRange::indexAt(100.0) == 0.0);
+static_assert(ZeroStepRange{}.indexAt(100.0) == 0.0);
 
 // 非单调表映射（风速等值映射）：不做单调校验，逐点取值。
 struct WindTableGenerator final : TableGenerator<3>
