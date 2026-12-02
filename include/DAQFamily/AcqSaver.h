@@ -66,7 +66,7 @@ public:
             auto wind = axisFields<Wind>("startWind", "windStep", "winds");
             std::array data{
                 field("spectrum", StreamedArray{[frame = spectrum](const auto &row) {
-                    for (int gate = 0; gate < Range::count; ++gate)
+                    for (std::size_t gate = 0; gate < Range::count; ++gate)
                         if (!row(numberArray<Sample>(frame->row(gate)))) return false;
                     return true;
                 }}),
@@ -99,7 +99,7 @@ public:
                 if constexpr (LinearMappingLike<Range>) {
                     return std::array{field("startHeight", Number{profile->start()}), field("heightStep", Number{profile->step()})};
                 } else {
-                    const auto gates = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Range::count));
+                    const auto gates = std::views::iota(std::size_t{0}, Range::count);
                     auto heights = gates | std::views::transform([frame = profile](std::size_t gate) { return frame->position(gate); });
                     return std::array{field("heights", numberArray<Coordinate>(std::move(heights)))};
                 }
@@ -316,7 +316,7 @@ private:
             return std::array{field(startKey, Number{Axis::start}), field(stepKey, Number{Axis::step})};
         } else {
             static constexpr Axis axis{};
-            const auto indices = std::views::iota(std::size_t{0}, static_cast<std::size_t>(Axis::count));
+            const auto indices = std::views::iota(std::size_t{0}, Axis::count);
             auto points = indices | std::views::transform([](std::size_t i) { return axis.at(i); });
             return std::array{field(pointsKey, numberArray<Coordinate>(std::move(points)))};
         }

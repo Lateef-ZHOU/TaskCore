@@ -28,8 +28,8 @@ static_assert(noexcept(std::declval<const TestSpectrum&>().row(0)));
 
 static_assert([] {
     TestSpectrum spectrum;
-    return spectrum.row(0).size() == static_cast<std::size_t>(TestFrequency::count)
-        && spectrum.row(1).size() == static_cast<std::size_t>(TestFrequency::count)
+    return spectrum.row(0).size() == TestFrequency::count
+        && spectrum.row(1).size() == TestFrequency::count
         && spectrum.row(2).empty()
         && spectrum.row(std::numeric_limits<std::size_t>::max()).empty();
 }());

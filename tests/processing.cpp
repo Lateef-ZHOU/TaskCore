@@ -111,9 +111,11 @@ private:
         frameTime_ = at;
         processedOn_ = QThread::currentThread();
         auto values = std::make_unique<TestSpectrum>();
-        for (int row = 0; row < TestRange::count; ++row)
-            for (int column = 0; column < TestFrequency::count; ++column)
-                (*values)[row * TestFrequency::count + column] = 1.0 + 100.0 * std::exp(-(column - 4.0) * (column - 4.0) / 2.0);
+        for (std::size_t row = 0; row < TestRange::count; ++row)
+            for (std::size_t column = 0; column < TestFrequency::count; ++column) {
+                const double offset = static_cast<double>(column) - 4.0;
+                (*values)[row * TestFrequency::count + column] = 1.0 + 100.0 * std::exp(-(offset * offset) / 2.0);
+            }
         return Frame{makeTestChannel(std::move(values))};
     }
     QThread *processedOn_ = nullptr;

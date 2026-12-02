@@ -47,12 +47,13 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
     auto ws = std::make_shared<Array1D<Range>>();
     auto cnr = std::make_shared<Array1D<Range>>();
     static constexpr Wind windAxis{};
+    constexpr int rowCount = static_cast<int>(Range::count);
 #pragma omp parallel for
-    for (int row = 0; row < Range::count; ++row)
+    for (int row = 0; row < rowCount; ++row)
     {
         const GaussFit::Params p = GaussFit(spectrum.row(row)).params;
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
-        const double noise = std::abs(p.d) * Frequency::count;
+        const double noise = std::abs(p.d) * static_cast<double>(Frequency::count);
         (*ws)[row] = windAxis.interpolate(p.x0);
         (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
@@ -131,7 +132,7 @@ namespace WindProfile
             }
 
         // 同一距离轴在类型上保证各束的层数和距离网格一致。
-        constexpr int nGates = Range::count;
+        constexpr int nGates = static_cast<int>(Range::count);
 
         // 高度 = 斜距 × **sin**(高度角)。高度角自水平面起、抬头为正（WorldModel 的 el），
         // 与上面设计矩阵的竖直分量 sin(v) 是同一个口径。
