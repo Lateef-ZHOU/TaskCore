@@ -113,7 +113,7 @@ int main()
     auto values = std::make_shared<TestSpectrum>();
     (*values)[0] = 12.0;
     const std::shared_ptr<const TestSpectrum> source = values;
-    const auto smoothed = smoothGrid(source, {0.0, 1.0, 0.0}, {0.0, 1.0, 0.0});
+    const auto smoothed = smoothAlong<GridAxis::Column>(source, LinAlg::RowVector<3>{0.0, 1.0, 0.0});
     static_assert(std::same_as<decltype(smoothed), const std::shared_ptr<const TestSpectrum>>);
     if (!smoothed || (*smoothed)[0] != 12.0) return 4;
     return 0;
