@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -51,7 +52,8 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
 #pragma omp parallel for
     for (int row = 0; row < rowCount; ++row)
     {
-        const GaussFit::Params p = GaussFit(spectrum.row(row)).params;
+        const std::span<const double, Frequency::count> observed{spectrum.row(static_cast<std::size_t>(row))};
+        const GaussFit::Params p = GaussFit(observed).params;
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * static_cast<double>(Frequency::count);
         (*ws)[row] = windAxis.interpolate(p.x0);
