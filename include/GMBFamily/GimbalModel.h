@@ -116,7 +116,7 @@ public:
         constexpr double D2R = std::numbers::pi / 180.0;
         SO3 R = SO3::Identity();
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            ((R = R * SO3::exp(LinAlg::Vec3(kAxes[I][0], kAxes[I][1], kAxes[I][2]) * (values_[I] * D2R))), ...);
+            ((R = R * SO3::exp(LinAlg::ColumnVector<3>(kAxes[I][0], kAxes[I][1], kAxes[I][2]) * (values_[I] * D2R))), ...);
         }(std::make_index_sequence<kAxes.size()>{});
         return R;
     }
@@ -168,7 +168,7 @@ public:
     {
         constexpr double R2D = 180.0 / std::numbers::pi;
         // 极点带宽与代表解沿用本模型约定。
-        const LinAlg::Mat3 E = jointBasis(R);
+        const LinAlg::Matrix<3, 3> E = jointBasis(R);
         const double e02 = std::clamp(E(0, 2), -1.0, 1.0); // sin θ₂
         const double c2 = std::hypot(E(0, 0), E(0, 1));                             // |cos θ₂|
         if (c2 <= kPoleCos)
@@ -182,10 +182,10 @@ public:
 
 private:
     // 构造与反解换基共用同一份固定轴向，反解无需构造归零位形。
-    static constexpr std::array<LinAlg::Vec3, 3> kAxes{
-        LinAlg::Vec3{GimbalModelAxes::minusZ[0], GimbalModelAxes::minusZ[1], GimbalModelAxes::minusZ[2]},
-        LinAlg::Vec3{GimbalModelAxes::plusX[0], GimbalModelAxes::plusX[1], GimbalModelAxes::plusX[2]},
-        LinAlg::Vec3{GimbalModelAxes::minusY[0], GimbalModelAxes::minusY[1], GimbalModelAxes::minusY[2]}};
+    static constexpr std::array<LinAlg::ColumnVector<3>, 3> kAxes{
+        LinAlg::ColumnVector<3>{GimbalModelAxes::minusZ[0], GimbalModelAxes::minusZ[1], GimbalModelAxes::minusZ[2]},
+        LinAlg::ColumnVector<3>{GimbalModelAxes::plusX[0], GimbalModelAxes::plusX[1], GimbalModelAxes::plusX[2]},
+        LinAlg::ColumnVector<3>{GimbalModelAxes::minusY[0], GimbalModelAxes::minusY[1], GimbalModelAxes::minusY[2]}};
 
     // 极点带宽：|cos θ₂| ≤ kPoleCos 按"光指着极点"收（本模型反解使用，双轴模型复用结果）。
     // **带宽取 ±0.1°，不是"正好 90°"**（用户定）：严格的 90° 谁也到不了——浮点会丢精度，设备更有误差。
@@ -198,18 +198,18 @@ private:
     static constexpr double kPoleCos = 1.7453284e-3; // = sin(0.1°) = cos(89.9°)
 
     // 本模型固定关节基下的朝向；不向任意关节链提供这套反解假设。
-    [[nodiscard]] static constexpr LinAlg::Mat3 jointBasis(const SO3 &R) noexcept
+    [[nodiscard]] static constexpr LinAlg::Matrix<3, 3> jointBasis(const SO3 &R) noexcept
     {
-        const LinAlg::Mat3 U = orthoBasis();
+        const LinAlg::Matrix<3, 3> U = orthoBasis();
         return U.transpose() * R * U;
     }
 
-    [[nodiscard]] static constexpr LinAlg::Mat3 orthoBasis() noexcept
+    [[nodiscard]] static constexpr LinAlg::Matrix<3, 3> orthoBasis() noexcept
     {
         const auto &a0 = kAxes[0], &a1 = kAxes[1], &a2 = kAxes[2];
-        return {a0.x(), a1.x(), a2.x(),
-                a0.y(), a1.y(), a2.y(),
-                a0.z(), a1.z(), a2.z()};
+        return {a0(0, 0), a1(0, 0), a2(0, 0),
+                a0(1, 0), a1(1, 0), a2(1, 0),
+                a0(2, 0), a1(2, 0), a2(2, 0)};
     }
 };
 

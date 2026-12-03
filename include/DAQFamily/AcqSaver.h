@@ -115,13 +115,13 @@ public:
             };
             std::array data{
                 field("horizontalDirectionDeg", component([](const auto &wind) {
-                    double from = std::atan2(-wind.x(), -wind.y()) * 180.0 / std::numbers::pi;
+                    double from = std::atan2(-wind(0, 0), -wind(1, 0)) * 180.0 / std::numbers::pi;
                     if (from < 0.0) from += 360.0;
                     if (from >= 360.0) from -= 360.0;
                     return from;
                 })),
-                field("horizontalSpeed", component([](const auto &wind) { return std::hypot(wind.x(), wind.y()); })),
-                field("verticalSpeed", component([](const auto &wind) { return wind.z(); }))
+                field("horizontalSpeed", component([](const auto &wind) { return std::hypot(wind(0, 0), wind(1, 0)); })),
+                field("verticalSpeed", component([](const auto &wind) { return wind(2, 0); }))
             };
             std::array<JsonMember, 1 + height.size() + data.size()> members{field("name", JsonString{name})};
             const auto next = std::ranges::move(height, members.begin() + 1).out;

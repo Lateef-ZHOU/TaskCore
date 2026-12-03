@@ -74,39 +74,44 @@ public:
         if (N < 3) return std::nullopt;
 
         // ① 手眼解 R_offset：相邻对的相对旋转向量 b = R_off·a，累加 Wahba 阵 M = Σ b·aᵀ。
-        Mat3 M = Mat3::Zeros();
+        Matrix<3, 3> M;
         for (std::size_t i = 0; i + 1 < N; ++i)
         {
-            const Vec3 a = SO3::logRotation(samples[i].measured.transpose() * samples[i + 1].measured);
-            const Vec3 b = SO3::logRotation(samples[i].gimbal.transpose() * samples[i + 1].gimbal);
-            M = M + Mat3{b.x() * a.x(), b.x() * a.y(), b.x() * a.z(),
-                         b.y() * a.x(), b.y() * a.y(), b.y() * a.z(),
-                         b.z() * a.x(), b.z() * a.y(), b.z() * a.z()}; // 外积累加
+            const ColumnVector<3> a = SO3::logRotation(samples[i].measured.transpose() * samples[i + 1].measured);
+            const ColumnVector<3> b = SO3::logRotation(samples[i].gimbal.transpose() * samples[i + 1].gimbal);
+            M = M + b * a.transpose();
         }
         // 补秩（道理见文件头 ①）：M += cof(M) / ‖M‖。余因子阵的第 i 行 = M 另外两行的叉积（轮换序）。
         {
-            const Vec3 r0{M(0, 0), M(0, 1), M(0, 2)}, r1{M(1, 0), M(1, 1), M(1, 2)}, r2{M(2, 0), M(2, 1), M(2, 2)};
-            const Vec3 c0 = Vec3::cross(r1, r2), c1 = Vec3::cross(r2, r0), c2 = Vec3::cross(r0, r1);
-            const Mat3 cof{c0.x(), c0.y(), c0.z(),
-                           c1.x(), c1.y(), c1.z(),
-                           c2.x(), c2.y(), c2.z()};
-            const double scale = std::sqrt(r0.norm2() + r1.norm2() + r2.norm2()); // ‖M‖（Frobenius 范数）
+            const SquareMatrix<3> matrix{M};
+            Matrix<3, 3> cof;
+            double squaredNorm = 0.0;
+            for (std::size_t row = 0; row < 3; ++row) {
+                double squaredRowNorm = 0.0;
+                for (std::size_t col = 0; col < 3; ++col) {
+                    cof[row][col] = matrix.cofactor(row, col);
+                    const double value = matrix(row, col);
+                    squaredRowNorm += value * value;
+                }
+                squaredNorm += squaredRowNorm;
+            }
+            const double scale = std::sqrt(squaredNorm); // ‖M‖（Frobenius 范数）
             // 整个余因子矩阵共用除数与拒绝阈值；拒绝时 M 保持不变。
             if (const auto normalized = cof / scale)
                 M = M + *normalized;
         }
-        const Mat3 cand = SO3::nearestRotation(M);
+        const SquareMatrix<3> cand = SO3::nearestRotation(M);
         const bool offsetResolved = cand.determinant() > 0.5; // 既有投影判据，不额外判定激励质量
-        const Mat3 Roff = offsetResolved ? cand : Mat3::Identity();
+        const SquareMatrix<3> Roff = offsetResolved ? cand : SquareMatrix<3>::Identity();
 
         // ② 回代旋转平均求 R_base：S = Σ R_meas_i·(R_gimbal_i·R_off)ᵀ，投影回 SO(3)。
-        Mat3 S = Mat3::Zeros();
+        Matrix<3, 3> S;
         for (std::size_t i = 0; i < N; ++i)
         {
-            const Mat3 Rbi = samples[i].measured * (samples[i].gimbal * Roff).transpose();
+            const Matrix<3, 3> Rbi = samples[i].measured * (samples[i].gimbal * Roff).transpose();
             S = S + Rbi;
         }
-        const Mat3 Rbase = SO3::nearestRotation(S);
+        const SquareMatrix<3> Rbase = SO3::nearestRotation(S);
         if (Rbase.determinant() < 0.5) return std::nullopt; // 求和退化（朝向自相矛盾）→ 失败
 
         // ③ 残差：predicted = R_base·R_gimbal_i·R_off，与实测的失配旋转取角，RMS。
@@ -114,8 +119,8 @@ public:
         double sse = 0.0;
         for (std::size_t i = 0; i < N; ++i)
         {
-            const Mat3 err = (Rbase * samples[i].gimbal * Roff).transpose() * samples[i].measured;
-            const double ang = SO3::logRotation(err).norm(); // 失配角（弧度）
+            const Matrix<3, 3> err = (Rbase * samples[i].gimbal * Roff).transpose() * samples[i].measured;
+            const double ang = norm(SO3::logRotation(err)); // 失配角（弧度）
             sse += ang * ang;
         }
 

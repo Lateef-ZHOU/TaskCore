@@ -313,7 +313,7 @@ void checkChannelObjects(RxTime at)
     check(spectrumOwner.expired() && radialOwner.expired() && cnrOwner.expired(), "wind object did not release its frames");
 
     auto profile = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
-    (*profile)[1] = LinAlg::Vec3(-5, 0, 2);
+    (*profile)[1] = LinAlg::ColumnVector<3>(-5, 0, 2);
     const std::weak_ptr profileOwner = profile;
     {
         const auto object = ProfileB{"profile", std::move(profile)}.makeJsonObject();
@@ -418,7 +418,7 @@ int main(int argc, char **argv)
 
     const AcqSaver::Context mixedContext{1, {std::nullopt, saveRoot, "mixed-profile", true}};
     auto mixedResult = std::make_shared<WindProfileFrame<SavedBRange>>(at, 0.5);
-    (*mixedResult)[1] = LinAlg::Vec3(1, 0, 2);
+    (*mixedResult)[1] = LinAlg::ColumnVector<3>(1, 0, 2);
     const std::weak_ptr<const WindProfileFrame<SavedBRange>> mixedOwner = mixedResult;
     auto mixedChannels = std::tuple{
         AcqSaver::ProfileChannel<SavedARange>{"A", {}},
@@ -463,9 +463,9 @@ int main(int argc, char **argv)
 
     // 风廓线：东风 5 m/s、上升 0.5 m/s → 来向 90°。
     auto filling = std::make_shared<WindProfileFrame<ProfileRange>>(at, 1.0);
-    (*filling)[0] = LinAlg::Vec3(-5, 0, 0.5);
-    (*filling)[1] = LinAlg::Vec3(0, -3, 0);
-    (*filling)[3] = LinAlg::Vec3::Zeros();
+    (*filling)[0] = LinAlg::ColumnVector<3>(-5, 0, 0.5);
+    (*filling)[1] = LinAlg::ColumnVector<3>(0, -3, 0);
+    (*filling)[3] = LinAlg::ColumnVector<3>{};
     const std::shared_ptr<const WindProfileFrame<ProfileRange>> frozen = std::move(filling);
     const auto unit = frozen;
     AcqSaver::saveProfile(at, "Card", {frame->accumSec, frame->runtime},
@@ -505,9 +505,9 @@ int main(int argc, char **argv)
     const AcqSaver::Context profileContext{7, {WorldModel(12, 30, 0), saveRoot, "released", true}};
     {
         auto result = std::make_shared<WindProfileFrame<ProfileRange>>(at + std::chrono::seconds(10), 1.0);
-        (*result)[0] = LinAlg::Vec3(-5, 0, 0.5);
-        (*result)[1] = LinAlg::Vec3(0, -3, 0);
-        (*result)[3] = LinAlg::Vec3::Zeros();
+        (*result)[0] = LinAlg::ColumnVector<3>(-5, 0, 0.5);
+        (*result)[1] = LinAlg::ColumnVector<3>(0, -3, 0);
+        (*result)[3] = LinAlg::ColumnVector<3>{};
         const std::weak_ptr<const WindProfileFrame<ProfileRange>> owner = result;
         ProfileRange::reads = 0;
         const AcqSaver::ProfileChannel<ProfileRange> channel{"B", std::move(result)};

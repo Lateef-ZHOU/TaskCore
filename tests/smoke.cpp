@@ -81,7 +81,7 @@ int main(int argc, char **argv)
         return 2;
     const auto now = std::chrono::system_clock::now();
     Frame frame{now, 1.0};
-    frame[0] = LinAlg::Vec3{1,2,3};
+    frame[0] = LinAlg::ColumnVector<3>{1,2,3};
     if (frame.start() != 100.0 || frame != now) return 1;
     return 0;
 }

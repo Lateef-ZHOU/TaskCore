@@ -10,7 +10,7 @@ using ImmutableSpectrum = PowerSpectrum<ImmutableRange, ImmutableFrequency, Immu
 using Frame = WindProfileFrame<ImmutableRange>;
 static_assert(std::is_nothrow_constructible_v<Frame, std::chrono::system_clock::time_point, double>);
 using Time = std::chrono::system_clock::time_point;
-using Wind = std::optional<LinAlg::Vec3>;
+using Wind = std::optional<LinAlg::ColumnVector<3>>;
 static_assert(std::derived_from<Frame, std::array<Wind, ImmutableRange::count>>);
 static_assert(std::derived_from<Frame, Time>);
 static_assert(std::same_as<decltype(std::declval<Frame &>().at(0)), Wind &>);

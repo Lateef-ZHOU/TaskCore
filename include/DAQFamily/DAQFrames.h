@@ -111,16 +111,16 @@ namespace WindProfile
             A[i * 3 + 2] = std::sin(v);
         }
 
-        LinAlg::Mat3 AtA = LinAlg::Mat3::Zeros();
+        LinAlg::Matrix<3, 3> AtA;
         for (int i = 0; i < N; ++i)
         {
             const double x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2];
-            AtA = AtA + LinAlg::Mat3{x * x, x * y, x * z,
-                                    y * x, y * y, y * z,
-                                    z * x, z * y, z * z};
+            AtA = AtA + LinAlg::Matrix<3, 3>{x * x, x * y, x * z,
+                                            y * x, y * y, y * z,
+                                            z * x, z * y, z * z};
         }
 
-        const auto AtA_inv = AtA.inverse();
+        const auto AtA_inv = LinAlg::SquareMatrix<3>{AtA}.inverse();
         if (!AtA_inv) return {}; // 伪逆 (AᵀA)⁻¹ 奇异 → 几何退化
 
         std::vector<double> Pinv(3 * N, 0.0);
@@ -164,7 +164,7 @@ namespace WindProfile
                 vk += pinvV[i] * vr;
                 wk += pinvW[i] * vr;
             }
-            (*result)[k] = valid ? std::optional<LinAlg::Vec3>(std::in_place, uk, vk, wk) : std::nullopt;
+            (*result)[k] = valid ? std::optional<LinAlg::ColumnVector<3>>(std::in_place, uk, vk, wk) : std::nullopt;
         }
         return result; // 转交 const 份额，不搬运数组。
     }

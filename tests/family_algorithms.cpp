@@ -94,7 +94,7 @@ int main()
     const auto now = std::chrono::system_clock::now();
     using Frame = WindProfileFrame<ProfileRange<1, 100, 25>>;
     auto frameOwner = std::make_shared<Frame>(now, 1.0);
-    (*frameOwner)[0] = LinAlg::Vec3{1,2,3};
+    (*frameOwner)[0] = LinAlg::ColumnVector<3>{1,2,3};
     auto &frame = *frameOwner;
     if (frame.start() != 100.0 || frame != now) return 1;
     const WorldModel world(35.0, 60.0);
@@ -117,7 +117,7 @@ int main()
     // 30° 仰角：高度 = 斜距 / 2；起点 0、门距 15 m。
     const auto column3 = WindProfile::Calc<ProfileRange<3>>(beams, now);
     if (!column3 || *column3 != now || column3->start() != 0 || std::abs((column3->start() + 2 * column3->step()) - 15) > 1e-9
-        || std::abs(column3->values()[2]->z() - 6) > 1e-9) return 7;
+        || std::abs((*column3->values()[2])(2, 0) - 6) > 1e-9) return 7;
     // 不同网格不能装入同一输入；缺失实测份额仍拒绝反演。
     beams[3].ws.reset();
     if (WindProfile::Calc<ProfileRange<3>>(beams, now)) return 8;
@@ -136,7 +136,7 @@ int main()
     // 参考频率在不在频带内是硬件配置的事，算法照常换算。
     const auto outOfBand = RadialWindCalculation::Calc(outOfBandSpectrum);
     if (std::abs((*outOfBand.ws)[0] - (18.0 - 80.0) * 0.775) > 0.01 || (*outOfBand.cnr)[0] != (*calm.cnr)[0]) return 13;
-    const auto zero = [](const LinAlg::Vec3 &v) { return v.x() == 0 && v.y() == 0 && v.z() == 0; };
+    const auto zero = [](const LinAlg::ColumnVector<3> &v) { return v(0, 0) == 0 && v(1, 0) == 0 && v(2, 0) == 0; };
     std::array<WindProfile::Input<ProfileRange<2>>, 4> missingBeams;
     for (int i = 0; i < 4; ++i)
         missingBeams[i] = {WorldModel(90.0 * i, 30.0), wind<ProfileRange<2>>({0, 0})};
@@ -144,8 +144,8 @@ int main()
     const auto missingLayer = WindProfile::Calc<ProfileRange<2>>(missingBeams, now);
     if (!missingLayer || !missingLayer->values()[0] || !zero(*missingLayer->values()[0]) || missingLayer->values()[1]) return 26;
     // 多轴样本覆盖标定的外积、补秩及朝向求和；单轴保持原退化行为。
-    const auto base = SO3::exp(LinAlg::Vec3(0.1, -0.2, 0.3));
-    const auto offset = SO3::exp(LinAlg::Vec3(-0.05, 0.08, 0.02));
+    const auto base = SO3::exp(LinAlg::ColumnVector<3>(0.1, -0.2, 0.3));
+    const auto offset = SO3::exp(LinAlg::ColumnVector<3>(-0.05, 0.08, 0.02));
     std::array<SiteCalibration::Sample, 8> samples;
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const auto gimbal = PanTiltModel(static_cast<double>(i) * 40.0, static_cast<double>(i % 2) * 40.0).toOrientation();
