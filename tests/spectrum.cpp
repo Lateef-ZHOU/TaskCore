@@ -29,8 +29,14 @@ static_assert(noexcept(std::declval<const TestSpectrum&>().row(0)));
 
 static_assert([] {
     TestSpectrum spectrum;
+    const auto lastRowOffset = spectrum.size() - TestFrequency::count;
+    spectrum[lastRowOffset] = 7.0;
+    spectrum[spectrum.size() - 1] = 11.0;
+    const auto lastRow = spectrum.row(1);
     return spectrum.row(0).size() == TestFrequency::count
-        && spectrum.row(1).size() == TestFrequency::count
+        && lastRow.size() == TestFrequency::count
+        && lastRow.data() == &spectrum[lastRowOffset]
+        && lastRow.front() == 7.0 && lastRow.back() == 11.0
         && spectrum.row(2).empty()
         && spectrum.row(std::numeric_limits<std::size_t>::max()).empty();
 }());
