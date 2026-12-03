@@ -53,7 +53,7 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
     for (int row = 0; row < rowCount; ++row)
     {
         const std::span<const double, Frequency::count> observed{spectrum.row(static_cast<std::size_t>(row))};
-        const GaussFit::Params p = GaussFit(observed).params;
+        const auto p = GaussFit<Frequency::count>(observed).params;
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * static_cast<double>(Frequency::count);
         (*ws)[row] = windAxis.interpolate(p.x0);
