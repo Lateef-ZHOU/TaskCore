@@ -8,6 +8,8 @@
 
 保存时，线性轴写起点和步长，其余轴按 `at(i)` 写出逐点坐标。可在编译期默认构造的独立 `Mapping<Count>` 派生轴也可以使用逐点保存。
 
+`DAQCollector::makeSmoothedRowFit()` 供型号选择两段拟合。输入是去本底的功率谱，先沿距离轴做三门均值，再从同一份均值谱沿频率轴做 Hann 7 点和高斯 3 点平滑。Hann 谱用现有估计器起步粗拟合，高斯谱直接用粗拟合参数起步，粗拟合迭代上限由型号传入。`RadialWindCalculation::Calc()` 负责用最终参数计算径向风和 CNR。
+
 ## 设备族的共同继承链
 
 三个族共用 `FamilyDevice<H, C, F>`，由它直接继承 `Device<H, C>` 和族接口 F，借出设备自身的 `DeviceBase&`。DAQDevice 和 GMBDevice 各自实现验型、下单和撤单。主动关闭时先摘运行槽，有单就把该 Collector 的停机命令交给 Handle 发送，向原单回报空结果，然后归还设备锁。

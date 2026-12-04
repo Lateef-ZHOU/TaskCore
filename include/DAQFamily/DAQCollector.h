@@ -1,13 +1,18 @@
 #pragma once
 #include <concepts>
+#include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "DAQFamily/PowerSpectrum.h"
+#include "GaussianFit.h"
 #include "GMBFamily/GimbalModel.h"
+#include "GridSmoothing.h"
 #include "RunBase.h" // Collector 契约基类
 
 // 采集参数的通行证：构造与析构受保护，族外造不出来。DAQFamily 以 protected 方式继承它，
@@ -44,6 +49,22 @@ protected:
     // 非虚 + protected：与 Collector / GMBCollector 同判例——销毁恒经控制块记下的具体删除器，
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
+
+    // 型号用有效的去本底谱生成逐门拟合入口。两条频率平滑支路共用距离均值谱。
+    template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+    [[nodiscard]] static auto makeSmoothedRowFit(
+        const std::shared_ptr<const PowerSpectrum<Range, Frequency, Wind>> &spectrum, int coarseMaxIter)
+    {
+        const auto averaged = smoothAverage<GridAxis::Row, 3>(spectrum);
+        return [hann = smoothHann<GridAxis::Column, 7>(averaged),
+                gaussian = smoothGaussian<GridAxis::Column, 3>(averaged),
+                coarseMaxIter](std::size_t row) -> GaussianParams {
+            const std::span<const double, Frequency::count> coarse{hann->row(row)};
+            const std::span<const double, Frequency::count> observed{gaussian->row(row)};
+            const GaussianParams initial = GaussFit<Frequency::count>(coarse, coarseMaxIter).params;
+            return GaussFit<Frequency::count>(observed, initial).params;
+        };
+    }
 
     // 仅型号收集器写：未完成时可随协议换帧更新，完成后公共 feed 不再改写。
     // 看门狗重试以同一参数另造新斗，帧时刻从初始值重来，不继承旧尝试的观测。

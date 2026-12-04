@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <memory>
 #include <numbers>
@@ -41,8 +42,11 @@ struct Result
     std::shared_ptr<const Array1D<Range>> cnr;
 };
 
-template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
-[[nodiscard]] Result<Range> Calc(const PowerSpectrum<Range, Frequency, Wind> &spectrum)
+template<MappingLike Range, MappingLike Frequency, MappingLike Wind, class RowFit>
+    requires requires(const RowFit &fit, std::size_t row) {
+        { fit(row) } -> std::same_as<GaussianParams>;
+    }
+[[nodiscard]] Result<Range> Calc(const RowFit &fit)
 {
     if constexpr (Frequency::count < 2) return {};
     auto ws = std::make_shared<Array1D<Range>>();
@@ -52,14 +56,22 @@ template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
 #pragma omp parallel for
     for (int row = 0; row < rowCount; ++row)
     {
-        const std::span<const double, Frequency::count> observed{spectrum.row(static_cast<std::size_t>(row))};
-        const auto p = GaussFit<Frequency::count>(observed).params;
+        const GaussianParams p = fit(static_cast<std::size_t>(row));
         const double signal = std::sqrt(2.0 * std::numbers::pi) * std::abs(p.A * p.w);
         const double noise = std::abs(p.d) * static_cast<double>(Frequency::count);
         (*ws)[row] = windAxis.interpolate(p.x0);
         (*cnr)[row] = noise > 1e-30 ? 10.0 * std::log10(signal / noise) : 0.0;
     }
     return {std::move(ws), std::move(cnr)};
+}
+
+template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
+[[nodiscard]] Result<Range> Calc(const PowerSpectrum<Range, Frequency, Wind> &spectrum)
+{
+    return Calc<Range, Frequency, Wind>([&spectrum](std::size_t row) {
+        const std::span<const double, Frequency::count> observed{spectrum.row(row)};
+        return GaussFit<Frequency::count>(observed).params;
+    });
 }
 } // namespace RadialWindCalculation
 
