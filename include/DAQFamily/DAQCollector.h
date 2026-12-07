@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include "GaussianFit.h"
 #include "GMBFamily/GimbalModel.h"
 #include "GridSmoothing.h"
+#include "ObjectPolicy.h"
 #include "RunBase.h" // Collector 契约基类
 
 // 采集参数的通行证：构造与析构受保护，族外造不出来。DAQFamily 以 protected 方式继承它，
@@ -50,20 +52,28 @@ protected:
     // 从不经本类指针 delete；protected 顺带把裸删门封死。
     ~DAQCollector() = default;
 
-    // 型号用有效的去本底谱生成逐门拟合入口。两条频率平滑支路共用距离均值谱。
+    // 两段拟合和显示共用这三份平滑谱。
     template<MappingLike Range, MappingLike Frequency, MappingLike Wind>
     [[nodiscard]] static auto makeSmoothedRowFit(
         const std::shared_ptr<const PowerSpectrum<Range, Frequency, Wind>> &spectrum, int coarseMaxIter)
     {
-        const auto averaged = smoothAverage<GridAxis::Row, 3>(spectrum);
-        return [hann = smoothHann<GridAxis::Column, 7>(averaged),
-                gaussian = smoothGaussian<GridAxis::Column, 3>(averaged),
-                coarseMaxIter](std::size_t row) -> GaussianParams {
-            const std::span<const double, Frequency::count> coarse{hann->row(row)};
-            const std::span<const double, Frequency::count> observed{gaussian->row(row)};
-            const GaussianParams initial = GaussFit<Frequency::count>(coarse, coarseMaxIter).params;
-            return GaussFit<Frequency::count>(observed, initial).params;
+        struct SmoothedRowFit final
+        {
+            std::array<std::shared_ptr<const PowerSpectrum<Range, Frequency, Wind>>, 3> spectra;
+            int coarseMaxIter;
+
+            [[nodiscard]] GaussianParams operator()(std::size_t row) const
+            {
+                const std::span<const double, Frequency::count> coarse{spectra[1]->row(row)};
+                const std::span<const double, Frequency::count> observed{spectra[2]->row(row)};
+                const GaussianParams initial = GaussFit<Frequency::count>(coarse, coarseMaxIter).params;
+                return GaussFit<Frequency::count>(observed, initial).params;
+            }
         };
+        static_assert(ValueObject<SmoothedRowFit>);
+        const auto averaged = smoothAverage<GridAxis::Row, 3>(spectrum);
+        return SmoothedRowFit{{averaged, smoothHann<GridAxis::Column, 7>(averaged),
+            smoothGaussian<GridAxis::Column, 3>(averaged)}, coarseMaxIter};
     }
 
     // 仅型号收集器写：未完成时可随协议换帧更新，完成后公共 feed 不再改写。
