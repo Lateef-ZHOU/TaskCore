@@ -181,7 +181,7 @@ public Q_SLOTS:
             if (!folder.isValid() || !folder.isLocalFile() || localFolder.isEmpty()) {
                 Q_EMIT logMessage("保存目录不是有效的本机目录，任务未启动"); return false;
             }
-            saveRoot = QDir(localFolder).filesystemPath();
+            saveRoot = std::filesystem::path(QDir(localFolder).path().toStdU16String());
         }
         if (worldAzimuths.size() != beamCount() || !std::isfinite(worldElevation)
             || !std::all_of(worldAzimuths.cbegin(), worldAzimuths.cend(), [](double az) { return std::isfinite(az); }))
