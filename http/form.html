@@ -1,0 +1,46 @@
+<div class="layout">
+            <section class="panel" aria-labelledby="settings-title">
+                <form id="settings">
+                    <h2 id="binding-title">设备绑定</h2>
+                    <fieldset id="binding" aria-labelledby="binding-title" disabled>
+                        <div class="fields">
+                            <div>
+                                <label for="task-gimbal">转台</label>
+                                <select id="task-gimbal" name="gimbal"></select>
+                                <span id="gimbal-state" class="subtext">—</span>
+                            </div>
+                            <div><span class="subtext">采集卡</span>
+                                <div id="task-cards"></div>
+                            </div>
+                        </div>
+                    </fieldset>
+                    <h2 id="settings-title">波束与采集参数</h2>
+                    <fieldset id="parameters" aria-labelledby="settings-title" disabled>
+                        <div id="beams" class="fields"></div>
+                        <div class="fields">
+                            <label>世界高度角（°）<input type="number" name="elevation" step="any" required value="30"></label>
+                            <label>累积时间（s）<input type="number" name="accum" min="1" required value="1"></label>
+                            <label>停稳等待（s）<input type="number" name="settle" min="2" required value="2"></label>
+                            <label>水平限速（°/s）<input type="number" name="panSpeed" min="0.1" step="0.1" required value="10"></label>
+                            <label>俯仰限速（°/s）<input type="number" name="tiltSpeed" min="0.1" step="0.1" required value="10"></label>
+                        </div>
+                    </fieldset>
+                    <div class="actions">
+                        <button type="submit" value="preview" disabled>预览波束</button>
+                        <button type="submit" class="primary" value="start" disabled>开始任务</button>
+                        <button id="stop" type="button" disabled>结束任务</button>
+                    </div>
+                </form>
+            </section>
+            <section class="panel" aria-labelledby="progress-title">
+                <h2 id="progress-title">任务进度</h2>
+                <dl>
+                    <dt>阶段</dt><dd id="phase">—</dd>
+                    <dt>当前波束</dt><dd id="beam">—</dd>
+                    <dt>完成次数</dt><dd id="delivered">—</dd>
+                    <dt>占用设备</dt><dd id="scope">—</dd>
+                </dl>
+                <section id="preview" hidden><h2>波束预览</h2><ol id="preview-beams"></ol></section>
+            </section>
+        </div>
+        <section class="panel logs"><h2>日志</h2><ol id="logs"></ol><output id="error" role="status"></output></section>
