@@ -2,7 +2,6 @@ import { readTaskSettings, saveTaskSettings, taskSettingsKey } from "./task-sett
 
 const byId = (id) => document.getElementById(id);
 const form = byId("settings");
-const editors = form.querySelectorAll("fieldset, button[type=submit]");
 const gimbal = form.elements.gimbal;
 const cards = byId("task-cards");
 const devicePhases = { offline: "未连接", connecting: "连接中", online: "已连接", disconnecting: "断开中" };
@@ -84,6 +83,8 @@ function show(task, devices) {
         taskId = task.id;
         initialize(devices);
         restoreSettings();
+        byId("binding").disabled = false;
+        byId("parameters").disabled = false;
     }
     byId("gimbal-state").textContent = deviceStatus(devices.find(({ id }) => id === gimbal.value));
     for (const status of cards.querySelectorAll("[data-device]"))
@@ -98,8 +99,6 @@ function show(task, devices) {
         beam.textContent = `水平 ${pan.toFixed(2)}°，俯仰 ${tilt.toFixed(2)}°${valid ? "" : "，超出范围"}`;
         return beam;
     }));
-    for (const editor of editors) editor.disabled = !task.ready || task.running;
-    byId("stop").disabled = !task.ready || !task.running;
     byId("logs").replaceChildren(...task.logs.slice().reverse().map(({ time, message }) => {
         const line = document.createElement("li");
         line.textContent = `${new Date(time).toLocaleTimeString("zh-CN", { hour12: false })}  ${message}`;
@@ -108,11 +107,20 @@ function show(task, devices) {
 }
 
 function send(command) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
+    const feedback = byId("error");
+    if (socket?.readyState !== WebSocket.OPEN) {
+        feedback.textContent = "任务页连接中断，命令未发送";
+        return;
+    }
+    feedback.textContent = "";
+    socket.send(JSON.stringify(command));
 }
 form.addEventListener("submit", (event) => {
     event.preventDefault();
-    byId("error").textContent = "";
+    if (!taskId) {
+        byId("error").textContent = "任务表单正在初始化";
+        return;
+    }
     const values = draft();
     saveTaskSettings(taskId, values);
     send({ type: event.submitter?.value === "start" ? "start" : "preview", ...values });
@@ -137,8 +145,6 @@ function connect() {
     });
     socket.addEventListener("close", () => {
         byId("connection").textContent = "任务页连接中断";
-        for (const editor of editors) editor.disabled = true;
-        byId("stop").disabled = true;
         setTimeout(connect, 1500);
     });
 }
