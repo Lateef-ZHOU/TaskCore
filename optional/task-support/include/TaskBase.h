@@ -264,7 +264,6 @@ protected:
         const GMBFamily &gimbal, const Cards &cards, const RunAwaiter<GMBFamily>::Requests &moved,
         const int beam, const std::optional<std::filesystem::path> &saveRoot, const RxTime sessionTime, const bool sync)
     {
-        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(), saveRoot ? "（落盘）" : "（不落盘）"));
         const auto measured = moved.front().front()->measured();
         const auto world = measured ? std::optional{gimbal.worldOf(*measured)} : std::nullopt;
         // 每束复用启动时逐卡签发的预参，begin 同步复制本次实参，保存目录由该卡身份和本次会话时间决定。
@@ -273,9 +272,12 @@ protected:
         for (const auto &[device, prototype] : cards)
         {
             const auto name = dynamic_cast<const QObject &>(device).objectName().toStdString();
-            prototype->runtime = {world, saveRoot, AcqSaver::sessionDir(name, sessionTime), sync};
+            prototype->runtime = device.paramsForCollector(world, AcqSaver::sessionDir(name, sessionTime), sync, saveRoot);
             requests.push_back({prototype, device});
         }
+        const auto saving = std::ranges::count_if(cards, [](const Card &card) { return card.prototype->runtime.saveRoot.has_value(); });
+        step(beam, Phase::Acquiring, std::format("{} 张卡同时采集{}...", cards.size(),
+            saving == 0 ? "（不落盘）" : std::size_t(saving) == cards.size() ? "（落盘）" : "（部分落盘）"));
         return RunAwaiter<DAQFamily>{lock, std::move(requests)};
     }
 

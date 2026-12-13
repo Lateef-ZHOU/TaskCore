@@ -35,8 +35,29 @@ public:
     // 这是签发采集原型 的唯一入口：型号以 *this 出示通行证。任务与单卡测试在发令前调用，为空即拒绝启动。
     [[nodiscard]] virtual std::shared_ptr<DAQCollector> paramsFor(int accumSec) const = 0;
 
+    // 每张卡独立持有目录和开关。关保存只影响后续下单，保留选中的目录。
+    [[nodiscard]] const std::filesystem::path &saveDirectory() const noexcept { return saveDirectory_; }
+    [[nodiscard]] bool saving() const noexcept { return saving_; }
+    void setSaveDirectory(std::filesystem::path directory)
+    {
+        saveDirectory_ = std::move(directory);
+        if (saveDirectory_.empty()) saving_ = false;
+    }
+    void setSaving(bool enabled) noexcept { saving_ = enabled && !saveDirectory_.empty(); }
+
+    // 逐帧填写原型，begin 和看门狗的 makeSelf 复制同一份快照。旧桌面入口可提供本次运行的目录。
+    [[nodiscard]] DAQCollector::Runtime paramsForCollector(std::optional<WorldModel> pose, std::string session,
+        bool sync, const std::optional<std::filesystem::path> &desktopRoot) const
+    {
+        return {std::move(pose), saving_ ? std::optional{saveDirectory_} : desktopRoot, std::move(session), sync};
+    }
+
 protected:
     ~DAQFamily() override = default;
+
+private:
+    std::filesystem::path saveDirectory_;
+    bool saving_ = false;
 };
 
 // 模板层继承具体 Device 与族基：Device 按参数造斗；本层提供单卡测试与收包入口。
@@ -99,12 +120,11 @@ public:
         auto parameters = this->paramsFor(accumSec);
         if (!parameters)
             return;
-        parameters->runtime = {std::nullopt, std::move(saveRoot), std::move(sessionDir), false};
         // 裸 new 刻意：make_unique 走转发必索 move（DeviceCoro 不可动），prvalue 直构保证省略。
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
-        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, {std::move(parameters), *this},
-                                              std::format("开始采集（累积 {} 秒）", accumSec))));
+        testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(parameters),
+                                              std::move(saveRoot), std::move(sessionDir), accumSec)));
         if (testCoro_->done())
             testCoro_.reset();
     }
@@ -114,26 +134,24 @@ public:
 private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
-    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, SingleRequest<DAQFamily> request,
-                       std::string message)
+    DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, std::shared_ptr<DAQCollector> parameters,
+                       std::optional<std::filesystem::path> desktopRoot, std::string session, int accumSec)
     {
         if (!lock) co_return;
-        const auto &parameters = request.front();
-        std::string destination = "，不落盘";
-        if (parameters->runtime.saveRoot)
-        {
-            std::error_code error;
-            const auto absolute = std::filesystem::absolute(*parameters->runtime.saveRoot, error);
-            auto path = error ? *parameters->runtime.saveRoot : absolute.lexically_normal();
-            const auto utf8 = path.make_preferred().u8string();
-            destination = "，落盘到 ";
-            destination.append(reinterpret_cast<const char *>(utf8.data()), utf8.size());
-        }
-        message += destination;
         while (true)
         {
+            parameters->runtime = this->paramsForCollector(std::nullopt, session, false, desktopRoot);
+            auto message = std::format("开始采集（累积 {} 秒）", accumSec);
+            if (const auto &root = parameters->runtime.saveRoot) {
+                std::error_code error;
+                auto path = std::filesystem::absolute(*root, error);
+                if (error) path = *root;
+                const auto utf8 = path.lexically_normal().make_preferred().u8string();
+                message += "，落盘到 ";
+                message.append(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+            } else message += "，不落盘";
             Q_EMIT this->logMessage(message);
-            RunAwaiter<DAQFamily>::Requests requests{request};
+            RunAwaiter<DAQFamily>::Requests requests{{parameters, *this}};
             const auto framed = co_await RunAwaiter<DAQFamily>{lock, std::move(requests)};
             if (framed.empty())
             {
