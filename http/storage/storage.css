@@ -1,0 +1,23 @@
+#saving[data-enabled="true"], #local-state[data-enabled="true"] { color: var(--accent); }
+#save-directory { min-width: 0; overflow-wrap: anywhere; }
+#storage-controls dt { flex-shrink: 0; }
+.capacity-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.capacity-row button { flex: none; }
+#directory-picker, #local-archive {
+    width: min(440px, 90vw);
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+#directory-picker::backdrop, #local-archive::backdrop { background: #0009; }
+#local-archive[open] { display: grid; gap: 12px; }
+#browse-path { margin: 9px 0; }
+#folders { display: grid; gap: 4px; overflow-y: auto; max-height: 45vh; margin-bottom: 14px; }
+#folders button { text-align: start; }
+#storage-controls output, #local-controls p, #local-archive p { font-size: 12px; margin: 0; color: var(--muted); }
+#storage-controls .notice, #local-controls .notice { color: #ffbda2; font-size: 13px; padding: 6px 8px; background: #3a2528; border-radius: 4px; }
+#local-archive select { width: 100%; }
+#local-archive h2, #directory-title { font-size: 15px; margin: 0; }

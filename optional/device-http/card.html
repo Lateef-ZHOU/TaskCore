@@ -1,33 +1,23 @@
 <details class="device-section" open>
-    <summary>采集控制</summary>
+    <summary>设备控制</summary>
     <div class="device-section-body">
         <dl><div><dt>采集状态</dt><dd id="capture-state">—</dd></div></dl>
         <label>累积时间 (s)<input id="accum" type="number" min="1" value="1" required></label>
         <div class="button-row"><button id="capture">开始采集</button><button class="stop-button" data-action="cancelTest">停止采集</button></div>
     </div>
 </details>
-<details class="device-section" open>
-    <summary>数据保存</summary>
-    <div class="device-section-body">
-        <dl>
-            <div><dt>当前状态</dt><dd id="saving">—</dd></div>
-            <div><dt>保存目录</dt><dd id="directory">—</dd></div>
-        </dl>
-        <button data-action="listDirectories">选择目录</button>
-        <div class="button-row"><button data-action="startSaving">开启保存</button><button data-action="stopSaving" class="stop-button">关闭保存</button></div>
-    </div>
-</details>
-<dialog id="folders" aria-label="选择保存目录">
-    <form method="dialog"><h2>选择保存目录</h2><button>取消</button></form>
-    <p id="folder-path"></p>
-    <div id="folder-list"></div>
-    <button id="choose-folder">使用此目录</button>
-</dialog>
+<div id="storage"></div>
 <!-- MODEL -->
 <template id="card-plots">
-    <nav id="views" aria-label="图页"></nav>
+    <nav id="views" aria-label="图页">
+        <button data-view="power">功率谱</button>
+        <button data-view="mesh">径向风热图</button>
+        <button data-view="radial">径向风与 CNR</button>
+        <button data-view="barbs">风廓线</button>
+        <label id="channel-row" hidden>通道<select id="channel"></select></label>
+    </nav>
     <section class="panel">
-        <header><h2 id="plot-title"></h2><span id="shape"></span>
+        <header><h2 id="plot-title"></h2><div id="scale" hidden><div></div><span>0</span><span>24 m/s</span></div>
             <div id="range">
                 <label>量程<input aria-label="功率下限" id="low" type="number" value="0" min="0" step="any" required></label>
                 <label>至<input aria-label="功率上限" id="high" type="number" value="0" min="0" step="any" required></label>

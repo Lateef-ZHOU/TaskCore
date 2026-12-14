@@ -4,7 +4,7 @@ h2 { font-size: 15px; }
 button, input, select { font: inherit; color: inherit; }
 button, summary { cursor: pointer; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-small, #read-time, #shape { color: var(--muted); font-size: 12px; line-height: 1.6; }
+small, #read-time, #scale { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .workspace { padding: 16px; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .headline, .panel header, footer, #views, #range, #legend, dialog form {
     display: flex;
@@ -34,6 +34,11 @@ small, #read-time, #shape { color: var(--muted); font-size: 12px; line-height: 1
 #range { gap: 7px; }
 .plot { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; }
 .axes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+#channel-row { display: flex; margin-inline-start: auto; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+#channel { padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: #0d1724; }
+#scale { width: 130px; font-size: 11px; }
+#scale div { height: 7px; background: linear-gradient(90deg, #19253c, #24579a, #18a9bc, #58cd79, #f2d65b, #e15a43); }
+#scale span:last-child { float: right; }
 .viewport { position: absolute; inset: 16px 16px 49px 64px; }
 .viewport, .spectrum-canvas { cursor: grab; touch-action: none; }
 .viewport:active, .spectrum-canvas:active { cursor: grabbing; }
@@ -57,13 +62,6 @@ footer { min-height: 22px; font-size: 13px; overflow-wrap: anywhere; }
 #jog button { font-size: 21px; aspect-ratio: 1; width: 100%; touch-action: none; }
 #jog button[data-held] { color: var(--panel); background: var(--accent); }
 #logs { font-size: 12px; line-height: 1.8; margin: 0; list-style: none; padding: 0 10px 10px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; color: #b8c9db; }
-dialog { width: min(88vw, 450px); border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: inherit; font-size: 13px; }
-dialog::backdrop { background: #0009; }
-dialog form { justify-content: space-between; }
-#folder-list { display: grid; gap: 4px; max-height: 48vh; overflow-y: auto; margin-bottom: 12px; }
-#folder-list button { text-align: start; overflow-wrap: anywhere; background: #1e3045; }
-#folder-path { overflow-wrap: anywhere; }
-#choose-folder { width: 100%; }
 @media (max-width: 880px) {
     .workspace { padding: 12px; gap: 8px; }
     .panel { flex: none; height: max(420px, 65dvh); }

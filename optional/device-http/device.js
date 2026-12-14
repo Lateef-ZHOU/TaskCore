@@ -75,6 +75,7 @@ export function mount(send, { mode = "" } = {}) {
         },
         log: report,
         disconnected() {
+            family.disconnected?.();
             controls?.disconnected?.();
             byId("link").dataset.phase = "disconnected";
             byId("phase").textContent = "服务已断开";

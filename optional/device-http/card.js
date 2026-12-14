@@ -1,3 +1,6 @@
+import { WindMesh } from "./wind-mesh.js";
+import { storageControls } from "./storage.js";
+import { frameFiles } from "./frame-files.mjs";
 import { SpectrumPlot } from "./spectrum.js";
 import { RadialProfile } from "./radial-profile.js";
 import { WindBarbPlot, profileFields } from "./wind-barbs.js";
@@ -5,13 +8,41 @@ import { WindBarbPlot, profileFields } from "./wind-barbs.js";
 const meterAxis = (length, step) => Array.from({ length }, (_, i) => i * step);
 const clock = new Intl.DateTimeFormat("zh-CN", { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function plotPages({ byId, model, report }) {
+function saveFrame(model, header, frames, profiles) {
+    const { frameTimeMs, sessionId, frameSeq } = header;
+    const originals = frames.map(({ raw }, i) => {
+        const { rows, columns } = model.channels[i];
+        if (!(raw instanceof Float64Array) || raw.length !== rows * columns)
+            throw new Error("缺少完整的原始功率谱");
+        return raw;
+    });
+    const wind = frames.map(({ wind, cnr }, i) => {
+        const { name, rows, columns, spacing, binMHz } = model.channels[i];
+        return { name, rows, columns, startRange: 0, rangeStep: spacing, startFreq: 0, freqStep: binMHz,
+            radialWind: Array.from(wind), cnr: Array.from(cnr) };
+    });
+    const layers = profiles?.map((layers, i) => ({ name: model.channels[i].name, layers }));
+    return frameFiles([frameTimeMs, sessionId, frameSeq].join("_"), model.id, header, originals, wind, layers);
+}
+
+function plotPages({ byId, model, report }, local) {
     byId("plots").append(byId("card-plots").content.cloneNode(true));
     const channels = model.channels.map(spec => ({
         ...spec, ranges: meterAxis(spec.rows, spec.spacing), frequencies: meterAxis(spec.columns, spec.binMHz),
     }));
     const low = byId("low"), high = byId("high"), mask = byId("mirror");
     low.max = high.max = model.powerMax;
+    const selector = byId("channel");
+    if (channels.length > 1) {
+        byId("channel-row").hidden = false;
+        channels.forEach(({ name }, i) => selector.add(new Option(name, i)));
+    }
+    let firstTimeMs;
+    const fractional = new Intl.DateTimeFormat("zh-CN", {
+        hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+    });
+    const formatTime = (time, decimals) => firstTimeMs === undefined ? ""
+        : (decimals ? fractional : clock).format(firstTimeMs + time * 1000);
     let active;
     function show(page) {
         if (active) {
@@ -22,8 +53,9 @@ function plotPages({ byId, model, report }) {
         const { button, element, channel, kind, mirror, range } = page;
         button.setAttribute("aria-pressed", "true");
         element.hidden = false;
-        byId("plot-title").textContent = button.textContent;
-        byId("shape").textContent = channel.rows + " 门 × " + channel.columns + " 频点";
+        byId("plot-title").textContent = kind === "power" ? "3D 功率谱"
+            : kind === "mesh" ? "径向风绝对值" : button.textContent;
+        byId("scale").hidden = kind !== "mesh";
         byId("range").hidden = kind !== "power";
         byId("mask").hidden = kind === "truth";
         [low.value, high.value] = range;
@@ -44,33 +76,41 @@ function plotPages({ byId, model, report }) {
         page.plot.setSpectrum(channel.values);
         channel.values = null;
     }
-    function add(channel, kind, name) {
-        const element = document.createElement("div");
-        element.className = "plot " + kind;
-        element.hidden = true;
+    if (model.truth) {
         const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = (channels.length > 1 ? channel.name + " · " : "") + name;
+        button.dataset.view = "truth";
+        button.textContent = "风场真值";
+        byId("views").insertBefore(button, byId("channel-row"));
+    }
+    let selected = channels[0];
+    for (const button of byId("views").querySelectorAll("button")) {
+        const kind = button.dataset.view;
         button.setAttribute("aria-pressed", "false");
-        const page = { channel, button, element, kind, mirror: 0, range: [0, 0] };
-        channel[kind] = page;
-        byId("views").append(button);
-        byId("layers").append(element);
-        button.onclick = () => show(page);
-        if (kind === "radial") {
-            element.innerHTML = '<span class="radial-frame"></span><div class="radial-plot"></div>';
-            page.plot = new RadialProfile(element, channel.ranges,
-                { wind: [-channel.windMax, channel.windMax], cnr: [-25, 25], zoom: true });
-        } else if (kind === "barbs" || kind === "truth") {
-            element.innerHTML = '<canvas class="axes" aria-hidden="true"></canvas><div class="viewport"></div>';
-            page.plot = new WindBarbPlot(element, channel.ranges);
+        button.onclick = () => show(selected[kind]);
+        for (const channel of channels) {
+            const element = document.createElement("div");
+            element.className = "plot " + kind;
+            element.dataset.channel = channel.name;
+            element.hidden = true;
+            const page = { channel, button, element, kind, mirror: 0, range: [0, 0] };
+            channel[kind] = page;
+            byId("layers").append(element);
+            if (kind === "radial") {
+                element.innerHTML = '<span class="radial-frame"></span><div class="radial-plot"></div>';
+                page.plot = new RadialProfile(element, channel.ranges,
+                    { wind: [-channel.windMax, channel.windMax], cnr: [-25, 25], zoom: true });
+            } else if (kind !== "power") {
+                element.innerHTML = '<canvas class="axes" aria-hidden="true"></canvas><div class="viewport"></div>';
+                page.plot = kind === "mesh" ? new WindMesh(element, channel.ranges, 300, null, 1, formatTime)
+                    : new WindBarbPlot(element, channel.ranges);
+            }
         }
     }
-    for (const ch of channels) add(ch, "power", "功率谱");
-    for (const ch of channels) add(ch, "radial", "径向风与 CNR");
-    for (const ch of channels) add(ch, "barbs", "风廓线");
-    if (model.truth) add(channels[0], "truth", "风场真值");
-    show(channels[0].power);
+    selector.onchange = () => {
+        selected = channels[selector.selectedIndex];
+        show(selected[active.kind]);
+    };
+    show(selected.power);
     byId("range").onchange = () => {
         const a = low.valueAsNumber, b = high.valueAsNumber;
         if (!low.reportValidity() || !high.reportValidity() || a > b || (a !== b && Math.fround(a) === Math.fround(b))) {
@@ -88,43 +128,53 @@ function plotPages({ byId, model, report }) {
         active.plot?.setFirstGate(Math.ceil(active.mirror / active.channel.spacing));
     };
 
-    // 三张图共享同帧数据。先验完所有通道，避免坏帧覆盖其中一路。
+    // 先验完所有通道，避免坏帧覆盖其中一路。
     function valid(values, count) {
         return (values instanceof Float32Array || values instanceof Float64Array) && values.length === count;
     }
-    function append(time, profiles, kind) {
-        if (!Number.isFinite(time) || profiles.length !== channels.length ||
-            channels.some((ch, i) => !valid(profiles[i], ch.rows * profileFields))) {
-            report("风廓线尺寸错误", true);
-            return;
-        }
-        channels.forEach((ch, i) => ch[kind].plot.append(time, profiles[i]));
-    }
+    let lastTimeMs;
     return {
-        channelsReady({ frameTimeMs, frameSeq, channels: frames }) {
+        channelsReady({ channels: frames, profiles, ...header }) {
+            const { frameTimeMs, frameSeq } = header;
             if (!Number.isFinite(frameTimeMs) || frames.length !== channels.length ||
                 channels.some(({ rows, columns }, i) => !valid(frames[i]?.spectrum, rows * columns)
-                    || !valid(frames[i]?.wind, rows) || !valid(frames[i]?.cnr, rows))) {
-                report("采集帧尺寸错误", true);
+                    || !valid(frames[i]?.wind, rows) || !valid(frames[i]?.cnr, rows)) ||
+                (profiles && (profiles.length !== channels.length ||
+                    channels.some((ch, i) => !valid(profiles[i], ch.rows * profileFields))))) {
+                report("通道数据尺寸错误", true);
                 return;
             }
+            if (local.enabled) {
+                try { local.accept({ files: saveFrame(model, header, frames, profiles) }); }
+                catch (error) { local.accept({ saveError: error.message }); }
+            }
+            firstTimeMs ??= frameTimeMs;
+            const time = (frameTimeMs - firstTimeMs) / 1000;
+            const append = lastTimeMs === undefined || frameTimeMs > lastTimeMs;
             channels.forEach((channel, i) => {
                 const { spectrum, wind, cnr } = frames[i];
                 channel.values = spectrum instanceof Float32Array ? spectrum : Float32Array.from(spectrum);
-                channel.radial.plot.setFrame({ header: { frameTimeMs, frameSeq }, wind, cnr });
+                channel.radial.plot.setFrame({ header, wind, cnr });
+                if (append) {
+                    channel.mesh.plot.append(wind, time);
+                    if (profiles) channel.barbs.plot.append(frameTimeMs, profiles[i]);
+                }
                 drawPower(channel);
             });
+            if (append) lastTimeMs = frameTimeMs;
             byId("read-time").textContent = clock.format(frameTimeMs) + " · 帧序 " + frameSeq;
         },
-        profilesReady({ frameTimeMs, profiles }) { append(frameTimeMs, profiles, "barbs"); },
         truthReady({ frameTimeMs, layers }) {
-            if (model.truth) append(frameTimeMs, [layers], "truth");
+            if (model.truth && Number.isFinite(frameTimeMs) && valid(layers, channels[0].rows * profileFields))
+                channels[0].truth.plot.append(frameTimeMs, layers);
         },
     };
 }
 
 export function setup(context) {
     const { command, byId, model } = context;
+    const { local, receive } = storageControls((action, directory) =>
+        command(action, directory === undefined ? {} : { directory }), model.id);
     const accum = byId("accum");
     accum.max = model.accumMax;
     if (model.sendParameters) accum.onchange = () => {
@@ -134,30 +184,12 @@ export function setup(context) {
         if (accum.reportValidity()) command("startTest", { accumSec: accum.valueAsNumber });
     };
     return {
-        ...plotPages(context),
-        state({ capturing, accumSec, saving, directory }) {
+        ...plotPages(context, local),
+        storage: receive,
+        disconnected() { receive({ unavailable: true }); },
+        state({ capturing, accumSec }) {
             if (capturing !== undefined) byId("capture-state").textContent = capturing ? "采集中" : "空闲";
             if (model.sendParameters && accumSec !== undefined) byId("applied-accum").textContent = accumSec ?? "—";
-            if (saving !== undefined) byId("saving").textContent = saving ? "已开启" : "已关闭";
-            if (directory !== undefined) byId("directory").textContent = directory || "未选择";
-        },
-        directories({ directory, parent, directories }) {
-            const dialog = byId("folders");
-            const list = byId("folder-list");
-            byId("folder-path").textContent = directory;
-            list.replaceChildren();
-            function entry(label, path) {
-                const button = document.createElement("button");
-                button.textContent = label;
-                button.onclick = () => command("listDirectories", { directory: path });
-                list.append(button);
-            }
-            if (parent) entry("↑ 上一级", parent);
-            for (const item of directories) entry(item.name, item.path);
-            byId("choose-folder").onclick = () => {
-                if (command("saveDirectory", { directory })) dialog.close();
-            };
-            if (!dialog.open) dialog.showModal();
         },
     };
 }
