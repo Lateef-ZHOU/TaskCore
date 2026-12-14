@@ -1,0 +1,28 @@
+<details class="device-section" open>
+    <summary>角度回读与定位</summary>
+    <div class="device-section-body">
+        <div class="pair" data-position="moveMechanical">
+            <label>水平 (°) <output id="pan">—</output><input name="pan" type="number" value="0" min="0" max="360" step="any" required></label>
+            <label>俯仰 (°) <output id="tilt">—</output><input name="tilt" type="number" value="0" min="0" max="90" step="any" required></label>
+        </div>
+        <div class="pair" data-position="moveWorld">
+            <label>方位 (°) <output id="azimuth">—</output><input name="azimuth" type="number" value="0" min="0" max="360" step="any" required></label>
+            <label>高度 (°) <output id="elevation">—</output><input name="elevation" type="number" value="0" min="-180" max="180" step="any" required></label>
+        </div>
+        <small>修改后按回车或离开输入框，提交同一坐标系的两轴目标。</small>
+        <button id="stop" class="stop-button">立即停止</button>
+    </div>
+</details>
+<!-- MODEL -->
+<details class="device-section" open>
+    <summary>安装标定</summary>
+    <div class="device-section-body">
+        <div class="triple" id="mounting">
+            <label>方位 (°)<input name="azimuth" type="number" min="0" max="360" step="any" required></label>
+            <label>高度 (°)<input name="elevation" type="number" min="-180" max="180" step="any" required></label>
+            <label>横滚 (°)<input name="roll" type="number" min="-180" max="180" step="any" required></label>
+        </div>
+        <dl><div><dt>已应用 (°)</dt><dd id="mount-readback">—</dd></div></dl>
+        <small>编辑结束时一起提交三个零位角。</small>
+    </div>
+</details>

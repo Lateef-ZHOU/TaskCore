@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{title}} · LiDAR</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/device.css">
+    <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+    <script id="model" type="application/json"><!-- CONFIG --></script>
+</head>
+<body>
+    <main class="device-page {{family}}">
+        <section class="workspace">
+            <header class="headline">
+                <h1>{{title}}</h1><span id="mode"></span>
+                <output id="link" role="status"><span id="phase">等待回报</span><span id="holder"></span></output>
+            </header>
+            <div id="plots"></div>
+            <footer><span id="read-time"></span><output id="feedback" role="status"></output></footer>
+        </section>
+        <aside class="device-rail">
+            <details class="device-section" open>
+                <summary>设备连接</summary>
+                <div class="device-section-body">
+                    <label id="endpoint-row" hidden><span></span><select id="endpoint" required></select></label>
+                    <dl><div><dt>当前连接</dt><dd id="connected">—</dd></div></dl>
+                    <div class="button-row"><button id="connect">连接</button><button data-action="close">断开</button></div>
+                </div>
+            </details>
+            <!-- BODY -->
+            <details class="device-section" open>
+                <summary>日志</summary>
+                <ol id="logs" aria-label="运行日志"></ol>
+            </details>
+        </aside>
+    </main>
+    <script type="module" src="/client.js"></script>
+</body>
+</html>
