@@ -4,6 +4,7 @@
 #include <format>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -99,7 +100,10 @@ public:
     // 没有云台：朝向传空、同步位恒假，触发不了风廓线反演。同一时刻只跑一个测试；与编排的互斥由设备锁
     // 天然保证，UI 不做门控。
     // 官邸交入设置与会话名快照；族层不决定文件命名格式。目录由官邸转换为 std::filesystem::path。
-    void startTest(const int accumSec, const bool save, std::filesystem::path folder, std::string sessionDir)
+    // 有外部接收者时，同一张单卡订单的只读结果和保存目录交给它，避免桌面与 HTTP 重复落盘。
+    using TestFrameSink = std::function<void(const CollectorT &, const std::optional<std::filesystem::path> &)>;
+    void startTest(const int accumSec, const bool save, std::filesystem::path folder, std::string sessionDir,
+                   TestFrameSink sink = {})
     {
         if (testCoro_ && !testCoro_->done())
         {
@@ -124,7 +128,7 @@ public:
         // 锁请求交给准备模块（promise 的构造函数）：本卡只占自己这一台。
         auto lock = std::make_unique<DeviceLock>("设备控制");
         testCoro_.reset(new DeviceCoro(runTest(std::move(lock), {*this}, std::move(parameters),
-                                              std::move(saveRoot), std::move(sessionDir), accumSec)));
+                                              std::move(saveRoot), std::move(sessionDir), accumSec, std::move(sink))));
         if (testCoro_->done())
             testCoro_.reset();
     }
@@ -135,7 +139,7 @@ private:
     // 测试采集协程：取令牌 → 每轮交等待器一份采集参数，经 begin 启动；
     // 完成帧由设备自行消费；会话目录名取自启动时交入的参数，各轮共用。
     DeviceCoro runTest(std::shared_ptr<DeviceLock> lock, DeviceCoro::DeviceList, std::shared_ptr<DAQCollector> parameters,
-                       std::optional<std::filesystem::path> desktopRoot, std::string session, int accumSec)
+                       std::optional<std::filesystem::path> desktopRoot, std::string session, int accumSec, TestFrameSink sink)
     {
         if (!lock) co_return;
         while (true)
@@ -151,6 +155,7 @@ private:
                 message.append(reinterpret_cast<const char *>(utf8.data()), utf8.size());
             } else message += "，不落盘";
             Q_EMIT this->logMessage(message);
+            auto output = sink ? std::exchange(parameters->runtime.saveRoot, std::nullopt) : std::nullopt;
             RunAwaiter<DAQFamily>::Requests requests{{parameters, *this}};
             const auto framed = co_await RunAwaiter<DAQFamily>{lock, std::move(requests)};
             if (framed.empty())
@@ -158,6 +163,7 @@ private:
                 Q_EMIT this->logMessage("采集失败 / 设备断开 / 已取消");
                 co_return;
             }
+            if (sink) sink(static_cast<const CollectorT &>(*framed.front().front()), output);
         }
     }
 

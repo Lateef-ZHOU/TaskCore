@@ -4,6 +4,8 @@
 
 ## 功率谱
 
+Windows HTTP 扩展采集卡复用 `DAQDevice::startTest` 的单卡协程。可选的 `TestFrameSink` 在主线程同步读取本次完成的具体 Collector 和下单时的保存目录，帧引用只在回调期间有效。此时目录由协程保留，桌面写盘入口收到空目录，HTTP 宿主据此只保存原谱 BIN。没有提供接收者时沿用原桌面保存行为。
+
 板端的保存目录和开关由每张卡自己的 `DAQFamily` 持有，关闭保存保留目录。单卡和任务逐帧调用 `paramsForCollector` 写入 Collector 运行参数，设备签发后不再读取开关，重试保留原值。原桌面 QML 入口继续支持其启动时传入的目录。下文 JSON 保存规则用于桌面，板端由谱流服务保存原始双精度二进制谱。
 
 `PowerSpectrum<Range, Frequency, Wind>` 继承 Algorithm 的双精度 `Grid2D<Range, Frequency>`。风速映射和频率轴在编译期校验长度，谱层沿用同一块网格存储。径向风和 CNR 计算、绘图及保存共用原谱的行列轴。需要逐点指定风速时，可直接用 Algorithm 的 `TableMapping<Generator>` 按频点下标取值或插值。

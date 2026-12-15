@@ -251,6 +251,24 @@ int main(int argc, char **argv)
     if (!device.holder() || !until([&] { return spectra >= 6; })) return 7;
     device.cancelTest();
     if (device.holder() || profiles != 1) return 8;
+    // 首单已经发出时切换目录。外部接收者取走每单的快照，桌面保存入口不再写同一帧。
+    device.setSaveDirectory("first");
+    device.setSaving(true);
+    int forwarded = 0;
+    device.startTest(1, false, {}, "external", [&](const TestCollector &frame, const auto &directory) {
+        if (frame.runtime.saveRoot || frame.runtime.sessionDir != "external" || !frame.settled()
+            || std::get<0>(frame.channels()).spectrum != notifiedSpectrum.lock())
+            qFatal("external sink did not receive the original completed frame");
+        if ((forwarded == 0 && directory != std::filesystem::path("first"))
+            || (forwarded == 1 && directory != std::filesystem::path("second"))
+            || (forwarded >= 2 && directory))
+            qFatal("external sink received the wrong save directory");
+        if (++forwarded == 2) device.setSaving(false);
+    });
+    device.setSaveDirectory("second");
+    if (!until([&] { return forwarded >= 3; })) return 9;
+    device.cancelTest();
+    if (device.holder() || profiles != 1 || device.saving()) return 10;
     return 0;
 }
 #include "processing.moc"
