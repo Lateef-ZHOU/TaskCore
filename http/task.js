@@ -9,6 +9,9 @@ let socket;
 let taskId;
 
 function initialize(devices) {
+    gimbal.required = true;
+    if (devices.filter(d => d.role === "gimbal").length > 1)
+        gimbal.add(new Option("请选择转台", "", true, true));
     for (const { id, name, role } of devices) {
         if (role === "gimbal") {
             gimbal.add(new Option(name, id));
@@ -61,10 +64,13 @@ function restoreSettings() {
         return;
     }
     const { binding, settings } = stored;
-    const option = Array.from(gimbal.options).find(({ value }) => value === binding.gimbal) ?? gimbal.options[0];
-    if (option) gimbal.value = option.value;
-    for (const input of cards.querySelectorAll("input"))
-        input.checked = binding.cards.includes(input.value);
+    // 旧草稿引用已移除的设备时要求重选，不能改投第一台或悄悄缩减卡组。
+    const options = [...cards.querySelectorAll("input")];
+    const validCards = binding.cards.every(id => options.some(input => input.value === id));
+    gimbal.value = binding.gimbal ?? "";
+    for (const input of options) input.checked = validCards && binding.cards.includes(input.value);
+    if (!validCards || (binding.gimbal && !gimbal.value))
+        byId("error").textContent = "原设备绑定已失效，请重新选择";
     const { azimuths, elevation, accumSec, settleSec, panSpeed, tiltSpeed } = settings;
     form.querySelectorAll('[name="azimuth"]').forEach((input, index) => { input.value = azimuths[index] ?? ""; });
     for (const [name, value] of Object.entries({ elevation, accum: accumSec, settle: settleSec, panSpeed, tiltSpeed }))
@@ -78,6 +84,11 @@ function deviceStatus(device) {
     return holder ? `${text} · ${holder}` : text;
 }
 
+function showGimbalStatus() {
+    byId("gimbal-state").textContent = gimbal.selectedOptions[0]?.dataset.status ?? "—";
+}
+gimbal.addEventListener("change", showGimbalStatus);
+
 function show(task, devices) {
     if (!taskId) {
         taskId = task.id;
@@ -86,7 +97,9 @@ function show(task, devices) {
         byId("binding").disabled = false;
         byId("parameters").disabled = false;
     }
-    byId("gimbal-state").textContent = deviceStatus(devices.find(({ id }) => id === gimbal.value));
+    for (const option of gimbal.options)
+        option.dataset.status = deviceStatus(devices.find(({ id }) => id === option.value));
+    showGimbalStatus();
     for (const status of cards.querySelectorAll("[data-device]"))
         status.textContent = deviceStatus(devices.find(({ id }) => id === status.dataset.device));
     byId("phase").textContent = task.phase ?? "空闲";
@@ -129,7 +142,10 @@ form.addEventListener("input", () => {
     if (taskId) saveTaskSettings(taskId, draft());
 });
 window.addEventListener("storage", ({ key }) => {
-    if (taskId && (key === null || key === taskSettingsKey(taskId))) restoreSettings();
+    if (taskId && (key === null || key === taskSettingsKey(taskId))) {
+        restoreSettings();
+        showGimbalStatus();
+    }
 });
 byId("stop").addEventListener("click", () => send({ type: "stop" }));
 

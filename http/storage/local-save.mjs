@@ -38,6 +38,8 @@ async function* entries(db, keys) {
 
 // 开关只属于当前标签页。同源页面共用已存文件，不共用开启状态。
 export function localSave(card) {
+    // 配置页的端口可能被另一实例复用，历史记录和导出文件名还要区分实例。
+    card = document.body.dataset.instanceId || card;
     const status = document.querySelector("#local-state");
     const count = document.querySelector("#local-count");
     const notice = document.querySelector("#local-notice");
