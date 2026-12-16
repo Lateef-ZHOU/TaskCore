@@ -53,7 +53,6 @@ if(FAMILYCORE_WITH_QML)
 endif()
 
 if(FAMILYCORE_WITH_TASK_SUPPORT OR FAMILYCORE_WITH_QML)
-    include(cmake/ChartData.cmake)
     add_subdirectory(optional/task-support)
 endif()
 if(FAMILYCORE_WITH_QML)

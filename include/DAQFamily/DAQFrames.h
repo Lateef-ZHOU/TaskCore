@@ -13,13 +13,9 @@
 #include "GaussianFit.h"
 #include "Matrix.h"
 #include "Array1D.h"
-#include "DataArrays.h"
 #include "DAQFamily/PowerSpectrum.h"
+#include "DAQFamily/WindProfileFrame.h"
 #include "GMBFamily/GimbalModel.h"
-
-// DAQ 反演、绘图和保存共用同一风廓线帧，距离映射在编译期确定。
-template<MappingLike Range>
-using WindProfileFrame = TimedArray1D<Range>;
 
 // ============================================================
 // RadialWindCalculation — 功率谱 → 逐距离点的径向风速 + CNR

@@ -167,7 +167,7 @@ DAQ 功率谱使用 `Grid2D<Range, Frequency, Wind>`，频率轴与风速换算�
 
 ## 2026-11-21：容器迁入绘图库（用户定）
 
-映射改名 `LinearMapping`（线性）与 `NonLinearMapping`（非线性；逐点表只要求有限且单调，允许相等）；非单调的逐点值（如分段风速）用 `TableMapping`，不做单调校验，轴仍用 `NonLinearMapping`。二维谱、一维数组与带时间的剖面帧改由绘图库提供：`Grid2D<RowAxis, ColumnAxis>`、`Array1D<Axis>`（径向风与 CNR 合并为同一容器）、`TimedArray1D<Axis, T>`（墙钟时间 + 运行时缩放；剖面缩放为 sin 仰角）。`DAQChannel<Range, Frequency, Wind>` 分持原谱 `spectrum`（落盘）与去噪谱 `denoised`（绘图与风速/CNR 拟合，`displaySpectrum()` 取用）；DAQ 侧别名 `WindProfileFrame<Range> = TimedArray1D<Range, std::optional<LinAlg::Vec3>>`。FamilyCore 的 DAQ 头包含 ChartCore 的 `AxisMapping.h`/`DataArrays.h`，ChartCore 不再包含 `DAQFamily/`；库目标不编译 DAQ 头，测试经 `Lidar::ChartData` 接口目标取头。
+映射改名 `LinearMapping`（线性）与 `NonLinearMapping`（非线性；逐点表只要求有限且单调，允许相等）；非单调的逐点值（如分段风速）用 `TableMapping`，不做单调校验，轴仍用 `NonLinearMapping`。二维谱、一维数组与带时间的剖面帧改由绘图库提供：`Grid2D<RowAxis, ColumnAxis>`、`Array1D<Axis>`（径向风与 CNR 合并为同一容器）、`TimedArray1D<Axis, T>`（墙钟时间 + 运行时缩放；剖面缩放为 sin 仰角）。`DAQChannel<Range, Frequency, Wind>` 分持原谱 `spectrum`（落盘）与去噪谱 `denoised`（绘图与风速/CNR 拟合，`displaySpectrum()` 取用）；DAQ 侧别名 `WindProfileFrame<Range> = TimedArray1D<Range, std::optional<LinAlg::Vec3>>`。此段为旧版迁移记录。现在 DAQ 使用 Algorithm 的映射与网格，风廓线帧由 FamilyCore 的 `DAQFamily/WindProfileFrame.h` 提供；原生构建不需要 ChartCore。
 
 ## 2026-11-20：帧直接携带映射，删除 DAQParams（用户定）
 
@@ -436,11 +436,7 @@ target_link_libraries(my_app PRIVATE Lidar::FamilyCore)
 ### Headless task support
 
 Set `-DFAMILYCORE_WITH_TASK_SUPPORT=ON -DFAMILYCORE_WITH_QML=OFF` to build
-`Lidar::TaskSupport` with Qt Core only. FamilyCore uses an existing
-`Lidar::ChartData` target if available; otherwise it reads the data headers
-from a separate ChartCore source-only pin without configuring ChartCore or
-UICore. In a coordinated local build, use
-`FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILY_CHARTDATA` for the matching ChartCore
-checkout (the existing `FETCHCONTENT_SOURCE_DIR_LIDAR_CHARTCORE` override is
-also recognized when the data-specific override is not set). The QML path
-and its dependency pins are unchanged.
+`Lidar::TaskSupport` with Qt Core, without fetching UICore or ChartCore.
+`DAQFamily/WindProfileFrame.h` owns the timestamped, scaled wind-profile frame;
+FamilyModels gets grid and array types directly from Algorithm. Existing
+legacy QML modules still use UICore and ChartCore through `FAMILYCORE_WITH_QML`.
