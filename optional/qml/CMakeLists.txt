@@ -9,7 +9,7 @@ if(NOT TARGET Lidar::UICore)
 endif()
 if(NOT TARGET Lidar::ChartCore)
     FetchContent_Declare(lidar_chartcore
-        GIT_REPOSITORY https://github.com/Lateef-ZHOU/ChartCore.git
+        GIT_REPOSITORY https://github.com/Lateef-ZHOU/UICore.git
         GIT_TAG acdd5ba48f3c3747dbd8e0ff4849ed3558ca4941)
     FetchContent_MakeAvailable(lidar_chartcore)
 endif()
