@@ -34,8 +34,8 @@ target_link_libraries(LidarFamilyCore PUBLIC Lidar::OthFamily Lidar::FamilyModel
 
 option(FAMILYCORE_WITH_TASK_SUPPORT "Build the optional acquisition-task business base" OFF)
 option(FAMILYCORE_WITH_QML "Build optional family controls and task reference pages" OFF)
-if(FAMILYCORE_WITH_TASK_SUPPORT OR FAMILYCORE_WITH_QML)
-    # DAQ 头用绘图库的数据容器：先取 UICore/ChartCore，任务库与 QML 页共用。
+if(FAMILYCORE_WITH_QML)
+    # Only the optional QML module needs the full chart and UI modules.
     find_package(Qt6 6.11.2 REQUIRED COMPONENTS Quick Qml GuiPrivate ShaderTools)
     include(FetchContent)
     if(NOT TARGET Lidar::UICore)
@@ -53,6 +53,7 @@ if(FAMILYCORE_WITH_TASK_SUPPORT OR FAMILYCORE_WITH_QML)
 endif()
 
 if(FAMILYCORE_WITH_TASK_SUPPORT OR FAMILYCORE_WITH_QML)
+    include(cmake/ChartData.cmake)
     add_subdirectory(optional/task-support)
 endif()
 if(FAMILYCORE_WITH_QML)

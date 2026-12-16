@@ -432,3 +432,15 @@ target_link_libraries(my_app PRIVATE Lidar::FamilyCore)
 
 自有代码采用 [MIT](LICENSE)，Copyright (c) 2026 周涛 (ZHOU TAO)。第三方依赖不随本仓库改为 MIT，参见 [依赖说明](THIRD_PARTY_NOTICES.md)。
 
+
+### Headless task support
+
+Set `-DFAMILYCORE_WITH_TASK_SUPPORT=ON -DFAMILYCORE_WITH_QML=OFF` to build
+`Lidar::TaskSupport` with Qt Core only. FamilyCore uses an existing
+`Lidar::ChartData` target if available; otherwise it reads the data headers
+from a separate ChartCore source-only pin without configuring ChartCore or
+UICore. In a coordinated local build, use
+`FETCHCONTENT_SOURCE_DIR_LIDAR_FAMILY_CHARTDATA` for the matching ChartCore
+checkout (the existing `FETCHCONTENT_SOURCE_DIR_LIDAR_CHARTCORE` override is
+also recognized when the data-specific override is not set). The QML path
+and its dependency pins are unchanged.
